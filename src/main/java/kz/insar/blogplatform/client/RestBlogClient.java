@@ -28,19 +28,35 @@ public class RestBlogClient implements BlogClient {
 
     private final RetryExecutor retryExecutor;
 
+    private final Duration readTimeout;
+
+    private final Duration writeTimeout;
+
     private final JsonMapper jsonMapper = JsonMapper.builder()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
 
     private final TrafficCounter traffic = new TrafficCounter();
 
-    public RestBlogClient(String baseUrl, HttpClient httpClient, RetryExecutor retryExecutor) {
-        if (baseUrl == null || httpClient == null || retryExecutor == null) {
+    /**
+     * Timeouts are parameters for the database benchmark: a query without an index takes far longer than
+     * the default 100 ms, and there we want to measure it, not cut it off.
+     */
+    public RestBlogClient(String baseUrl, HttpClient httpClient, RetryExecutor retryExecutor,
+                          Duration readTimeout, Duration writeTimeout) {
+        if (baseUrl == null || httpClient == null || retryExecutor == null
+                || readTimeout == null || writeTimeout == null) {
             throw new NullPointerException();
         }
         this.baseUrl = baseUrl;
         this.httpClient = httpClient;
         this.retryExecutor = retryExecutor;
+        this.readTimeout = readTimeout;
+        this.writeTimeout = writeTimeout;
+    }
+
+    public RestBlogClient(String baseUrl, HttpClient httpClient, RetryExecutor retryExecutor) {
+        this(baseUrl, httpClient, retryExecutor, ClientTimeouts.READ, ClientTimeouts.WRITE);
     }
 
     public RestBlogClient(String baseUrl) {
@@ -53,7 +69,7 @@ public class RestBlogClient implements BlogClient {
     @Override
     public PostDTO createPost(String user, @Nullable String key, String text) {
         var body = toJson(new TextDTO(text));
-        var request = withKey(newRequest("/posts", ClientTimeouts.WRITE), key)
+        var request = withKey(newRequest("/posts", writeTimeout), key)
                 .header(PostController.USER_HEADER, user)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
@@ -62,7 +78,7 @@ public class RestBlogClient implements BlogClient {
 
     @Override
     public PostDTO getPost(long id) {
-        var request = newRequest("/posts/" + id, ClientTimeouts.READ).GET().build();
+        var request = newRequest("/posts/" + id, readTimeout).GET().build();
         return retryExecutor.execute(true, () -> send(request, "", PostDTO.class));
     }
 
@@ -72,14 +88,14 @@ public class RestBlogClient implements BlogClient {
         if (cursor != null) {
             path += "&cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8);
         }
-        var request = newRequest(path, ClientTimeouts.READ).GET().build();
+        var request = newRequest(path, readTimeout).GET().build();
         return retryExecutor.execute(true, () -> send(request, "", PostPageDTO.class));
     }
 
     @Override
     public CommentDTO createComment(String user, @Nullable String key, long postId, String text) {
         var body = toJson(new TextDTO(text));
-        var request = withKey(newRequest("/posts/" + postId + "/comments", ClientTimeouts.WRITE), key)
+        var request = withKey(newRequest("/posts/" + postId + "/comments", writeTimeout), key)
                 .header(PostController.USER_HEADER, user)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
@@ -87,8 +103,18 @@ public class RestBlogClient implements BlogClient {
     }
 
     @Override
+    public CommentPageDTO listComments(long postId, @Nullable String cursor, int limit) {
+        var path = "/posts/" + postId + "/comments?limit=" + limit;
+        if (cursor != null) {
+            path += "&cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8);
+        }
+        var request = newRequest(path, readTimeout).GET().build();
+        return retryExecutor.execute(true, () -> send(request, "", CommentPageDTO.class));
+    }
+
+    @Override
     public PostDTO likePost(String user, long postId) {
-        var request = newRequest("/posts/" + postId + "/like", ClientTimeouts.WRITE)
+        var request = newRequest("/posts/" + postId + "/like", writeTimeout)
                 .header(PostController.USER_HEADER, user)
                 .PUT(HttpRequest.BodyPublishers.noBody())
                 .build();

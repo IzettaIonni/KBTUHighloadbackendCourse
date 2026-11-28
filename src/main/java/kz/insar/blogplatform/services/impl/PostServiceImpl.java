@@ -9,12 +9,14 @@ import kz.insar.blogplatform.domain.exceptions.ObjectNotFoundException;
 import kz.insar.blogplatform.repositories.CommentRepository;
 import kz.insar.blogplatform.repositories.LikeRepository;
 import kz.insar.blogplatform.repositories.PostRepository;
+import kz.insar.blogplatform.repositories.entities.CommentEntity;
 import kz.insar.blogplatform.repositories.entities.PostEntity;
 import kz.insar.blogplatform.services.IdempotencyService;
 import kz.insar.blogplatform.services.PostService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.function.Supplier;
@@ -59,29 +61,36 @@ public class PostServiceImpl implements PostService {
                 new EntityConverter(), new CurrentInstantSupplier());
     }
 
+    /*
+     * Transactions (profile "pg"; in memory there is no transaction manager and the annotations do nothing):
+     * - writes run in one read-write transaction on the primary: idempotency key + row + counter + saved response
+     *   are committed together, a failure rolls all of them back;
+     * - reads run in a read-only transaction; with a replica configured, PgConfig sends read-only
+     *   transactions to the replica, so this annotation is what routes reads.
+     */
+
     @Override
+    @Transactional
     public Post createPost(PostCreate request, @Nullable String idempotencyKey) {
         validateText(request.getText());
         var hash = RequestHasher.hash("createPost", request.getText());
 
-        return idempotencyService.execute(request.getAuthor(), idempotencyKey, hash, () -> {
-            var entity = converter.fromDomain(request, currentTime.get());
-            postRepository.save(entity);
-            return converter.toDomain(entity);
-        });
+        // the saved response is the entity: a plain bean that can be stored as JSON and read back
+        var entity = idempotencyService.execute(request.getAuthor(), idempotencyKey, hash, PostEntity.class,
+                () -> postRepository.save(converter.fromDomain(request, currentTime.get())));
+        return converter.toDomain(entity);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Post getPost(PostId id) {
         return converter.toDomain(findPost(id));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PostPage listPosts(PostPageParams params) {
-        if (params.getLimit() < 1) {
-            throw new InvalidDataException("limit must be positive");
-        }
-        int limit = Math.min(params.getLimit(), PostPageParams.MAX_LIMIT);
+        int limit = checkLimit(params.getLimit());
 
         // one extra row tells whether a next page exists
         var entities = postRepository.findPage(params.getCursor(), limit + 1);
@@ -98,31 +107,64 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Transactional
     public Comment createComment(CommentCreate request, @Nullable String idempotencyKey) {
         validateText(request.getText());
         var hash = RequestHasher.hash("createComment", request.getPostId().getId(), request.getText());
 
-        return idempotencyService.execute(request.getAuthor(), idempotencyKey, hash, () -> {
-            var post = findPost(request.getPostId());
-            var entity = converter.fromDomain(request, currentTime.get());
-            commentRepository.save(entity);
-            post.getCommentCount().incrementAndGet();
-            return converter.toDomain(entity);
+        var entity = idempotencyService.execute(request.getAuthor(), idempotencyKey, hash, CommentEntity.class, () -> {
+            var postId = request.getPostId();
+            findPost(postId);
+            var comment = commentRepository.save(converter.fromDomain(request, currentTime.get()));
+            postRepository.incrementCommentCount(postId.getId());
+            return comment;
         });
+        return converter.toDomain(entity);
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public CommentPage listComments(PostId postId, CommentPageParams params) {
+        int limit = checkLimit(params.getLimit());
+        findPost(postId);
+
+        // one extra row tells whether a next page exists
+        var entities = commentRepository.findPage(postId.getId(), params.getCursor(), limit + 1);
+        var comments = entities.stream().limit(limit).map(converter::toDomain).toList();
+
+        CommentCursor nextCursor = null;
+        if (entities.size() > limit) {
+            nextCursor = CommentCursor.of(comments.get(comments.size() - 1));
+        }
+        return CommentPage.builder()
+                .comments(comments)
+                .nextCursor(nextCursor)
+                .build();
+    }
+
+    @Override
+    @Transactional
     public Post likePost(PostId id, UserId user) {
         var post = findPost(id);
         if (likeRepository.save(id, user)) {
-            post.getLikeCount().incrementAndGet();
+            post = postRepository.incrementLikeCount(id.getId()).orElseThrow(() -> notFound(id));
         }
         return converter.toDomain(post);
     }
 
     private PostEntity findPost(PostId id) {
-        return postRepository.findById(id)
-                .orElseThrow(() -> new ObjectNotFoundException("post is not found: " + id));
+        return postRepository.findById(id).orElseThrow(() -> notFound(id));
+    }
+
+    private static ObjectNotFoundException notFound(PostId id) {
+        return new ObjectNotFoundException("post is not found: " + id);
+    }
+
+    private static int checkLimit(int limit) {
+        if (limit < 1) {
+            throw new InvalidDataException("limit must be positive");
+        }
+        return Math.min(limit, PostPageParams.MAX_LIMIT);
     }
 
     private static void validateText(@Nullable String text) {

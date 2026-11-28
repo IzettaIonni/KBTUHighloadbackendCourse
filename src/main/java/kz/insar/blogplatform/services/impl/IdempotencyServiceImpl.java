@@ -47,11 +47,12 @@ public class IdempotencyServiceImpl implements IdempotencyService {
 
     @Override
     @SuppressWarnings("unchecked")
-    public <T> T execute(UserId user, @Nullable String key, String requestHash, Supplier<T> action) {
+    public <T> T execute(UserId user, @Nullable String key, String requestHash, Class<T> responseType,
+                         Supplier<T> action) {
         if (key == null) {
             return action.get();
         }
-        var storageKey = user.getId() + ":" + key;
+        var userId = user.getId();
         while (true) {
             var now = currentTime.get();
             var record = IdempotencyRecordEntity.builder()
@@ -60,12 +61,12 @@ public class IdempotencyServiceImpl implements IdempotencyService {
                     .expiresAt(now.plus(ttl))
                     .build();
 
-            var existing = idempotencyRepository.putIfAbsent(storageKey, record);
+            var existing = idempotencyRepository.putIfAbsent(userId, key, record, responseType);
             if (existing == null) {
-                return runFirst(storageKey, record, action);
+                return runFirst(userId, key, record, action);
             }
             if (existing.isExpired(now)) {
-                idempotencyRepository.remove(storageKey, existing);
+                idempotencyRepository.remove(userId, key, existing);
                 continue;
             }
             if (!existing.getRequestHash().equals(requestHash)) {
@@ -77,14 +78,20 @@ public class IdempotencyServiceImpl implements IdempotencyService {
         }
     }
 
-    private <T> T runFirst(String storageKey, IdempotencyRecordEntity record, Supplier<T> action) {
+    private <T> T runFirst(String userId, String key, IdempotencyRecordEntity record, Supplier<T> action) {
         try {
             T response = action.get();
-            record.getResponse().complete(response);
+            idempotencyRepository.saveResponse(userId, key, record, response);
             return response;
         } catch (RuntimeException e) {
             // a failed request must not block the key: forget it, so the client can retry
-            idempotencyRepository.remove(storageKey, record);
+            // (in Postgres the rollback of the transaction removes the key anyway)
+            try {
+                idempotencyRepository.remove(userId, key, record);
+            } catch (RuntimeException removeFailed) {
+                // e.g. the transaction is already aborted by a database error; keep the original error
+                e.addSuppressed(removeFailed);
+            }
             record.getResponse().completeExceptionally(e);
             throw e;
         }

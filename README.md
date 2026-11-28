@@ -74,3 +74,30 @@ What the numbers say: with 16 parallel clients p99 stays under 2 ms (0.963 ms fo
 For getPost and createComment the HTTP headers are larger than the body (229 vs 203 B, 344 vs 188 B);
 for listPosts (≈4 KB response) the body dominates. These are localhost numbers: on a real network
 the round trip adds to every request.
+
+## SIS #3: Database tuning (PostgreSQL)
+
+The same service on PostgreSQL: profile `pg` (in-memory storage stays the default). Pg repositories use `JdbcClient` and `@Transactional`;
+counters go up with `UPDATE ... SET x = x + 1`; idempotency keys are a table (`INSERT ... ON CONFLICT DO NOTHING`, response stored as JSONB in the same transaction).
+
+| Stage | What changes | How |
+|---|---|---|
+| S0 | baseline: primary keys only, a new connection per transaction | `scripts/load.sh` |
+| S1 | + indexes `posts (created_at DESC, id DESC)`, `comments (post_id, created_at, id)` | `scripts/sql.sh db/indexes.sql` |
+| S2 | + HikariCP pool, 10 connections | app setting `blog.db.pool=hikari` |
+| S3 | + comments partitioned by `HASH (post_id)`, 8 partitions | `scripts/sql.sh db/partition.sql` |
+| S4 | + read-only transactions on a streaming replica | `scripts/env.sh replica` |
+
+```bash
+scripts/env.sh up            # primary on localhost:15432 (Docker)
+scripts/load.sh              # 1M posts, 5M comments, 2M likes
+scripts/stage.sh 0
+scripts/sql.sh db/indexes.sql && scripts/stage.sh 1
+scripts/stage.sh 2
+scripts/sql.sh db/partition.sql && scripts/stage.sh 3
+scripts/env.sh replica && scripts/stage.sh 4
+```
+
+Each stage writes `results/S<n>.csv` (p50/p95/p99/max, RPS, errors; median of 3 runs), `results/explain/S<n>.txt`
+(EXPLAIN (ANALYZE, BUFFERS) of every repository query), `results/S<n>_db.txt` (pg_stat_statements, connections opened, transactions)
+and regenerates `results/results.md` with the before/after tables.

@@ -1,5 +1,6 @@
 package kz.insar.blogplatform.controllers;
 
+import kz.insar.blogplatform.domain.Comment;
 import kz.insar.blogplatform.domain.Post;
 import kz.insar.blogplatform.domain.PostPageParams;
 import kz.insar.blogplatform.helpers.BlogPlatformServiceHelper;
@@ -239,6 +240,56 @@ public class PostControllerRESTAssuredIT {
                 .assertThat()
                 .status(HttpStatus.BAD_REQUEST)
                 .body("code", equalTo("invalid"));
+    }
+
+    @Test
+    void testListComments_shouldTraverseAllCommentsOldestFirstWithoutDuplicatesAndGaps() {
+        //given
+        var post = blogPlatformServiceHelper.createRandomPost();
+        var other = blogPlatformServiceHelper.createRandomPost();
+        var created = blogPlatformServiceHelper.createComments(post, 45);
+        blogPlatformServiceHelper.createComments(other, 3);
+        //when
+        List<Long> seen = new ArrayList<>();
+        String cursor = null;
+        int pages = 0;
+        do {
+            var request = given().param("limit", 20);
+            if (cursor != null) {
+                request = request.param("cursor", cursor);
+            }
+            var json = request
+                    .when()
+                    .get("/posts/" + post.getId().getId() + "/comments")
+                    .then()
+                    .assertThat()
+                    .status(HttpStatus.OK)
+                    .extract().jsonPath();
+            seen.addAll(json.getList("comments.id", Long.class));
+            cursor = json.getString("next_cursor");
+            pages++;
+        } while (cursor != null);
+        //then
+        var expected = created.stream()
+                .sorted(Comparator.comparing(Comment::getCreatedAt).thenComparing(comment -> comment.getId().getId()))
+                .map(comment -> comment.getId().getId())
+                .toList();
+        assertEquals(3, pages);
+        assertEquals(expected, seen);
+    }
+
+    @Test
+    void testListComments_shouldReturnNotFoundIfPostDoesNotExist() {
+        given()
+
+        .when()
+                .get("/posts/999999/comments")
+
+        .then()
+                .log().all()
+                .assertThat()
+                .status(HttpStatus.NOT_FOUND)
+                .body("code", equalTo("not_found"));
     }
 
     private io.restassured.module.mockmvc.response.MockMvcResponse createPost(String user, String key, String text) {

@@ -47,8 +47,8 @@ public class IdempotencyServiceImplTest {
         //given
         var calls = new AtomicInteger();
         //when
-        var first = service.execute(USER, "k1", "hash", calls::incrementAndGet);
-        var second = service.execute(USER, "k1", "hash", calls::incrementAndGet);
+        var first = service.execute(USER, "k1", "hash", Integer.class, calls::incrementAndGet);
+        var second = service.execute(USER, "k1", "hash", Integer.class, calls::incrementAndGet);
         //then
         assertEquals(1, first);
         assertEquals(1, second);
@@ -57,15 +57,15 @@ public class IdempotencyServiceImplTest {
 
     @Test
     void testExecute_ShouldThrowIfSameKeyHasOtherHash() {
-        service.execute(USER, "k1", "hash", () -> "first");
-        assertThrows(IdempotencyKeyReuseException.class, () -> service.execute(USER, "k1", "other", () -> "second"));
+        service.execute(USER, "k1", "hash", String.class, () -> "first");
+        assertThrows(IdempotencyKeyReuseException.class, () -> service.execute(USER, "k1", "other", String.class, () -> "second"));
     }
 
     @Test
     void testExecute_ShouldRunEveryTimeWithoutKey() {
         var calls = new AtomicInteger();
-        service.execute(USER, null, "hash", calls::incrementAndGet);
-        service.execute(USER, null, "hash", calls::incrementAndGet);
+        service.execute(USER, null, "hash", Integer.class, calls::incrementAndGet);
+        service.execute(USER, null, "hash", Integer.class, calls::incrementAndGet);
         assertEquals(2, calls.get());
         assertEquals(0, repository.count());
     }
@@ -73,26 +73,26 @@ public class IdempotencyServiceImplTest {
     @Test
     void testExecute_ShouldKeepKeysOfDifferentUsersApart() {
         var calls = new AtomicInteger();
-        service.execute(USER, "k1", "hash", calls::incrementAndGet);
-        service.execute(UserId.of("u2"), "k1", "hash", calls::incrementAndGet);
+        service.execute(USER, "k1", "hash", Integer.class, calls::incrementAndGet);
+        service.execute(UserId.of("u2"), "k1", "hash", Integer.class, calls::incrementAndGet);
         assertEquals(2, calls.get());
     }
 
     @Test
     void testExecute_ShouldRunAgainAfterTtl() {
         var calls = new AtomicInteger();
-        service.execute(USER, "k1", "hash", calls::incrementAndGet);
+        service.execute(USER, "k1", "hash", Integer.class, calls::incrementAndGet);
         now.set(now.get().plus(TTL));
-        service.execute(USER, "k1", "other", calls::incrementAndGet);
+        service.execute(USER, "k1", "other", Integer.class, calls::incrementAndGet);
         assertEquals(2, calls.get());
     }
 
     @Test
     void testExecute_ShouldReleaseKeyIfActionFails() {
-        assertThrows(InvalidDataException.class, () -> service.execute(USER, "k1", "hash", () -> {
+        assertThrows(InvalidDataException.class, () -> service.execute(USER, "k1", "hash", Object.class, () -> {
             throw new InvalidDataException("boom");
         }));
-        var actual = service.execute(USER, "k1", "hash", () -> "ok");
+        var actual = service.execute(USER, "k1", "hash", String.class, () -> "ok");
         assertEquals("ok", actual);
     }
 
@@ -108,7 +108,7 @@ public class IdempotencyServiceImplTest {
         for (int i = 0; i < threads; i++) {
             results.add(executor.submit(() -> {
                 start.await();
-                return service.execute(USER, "k1", "hash", () -> {
+                return service.execute(USER, "k1", "hash", Integer.class, () -> {
                     sleep(50);
                     return calls.incrementAndGet();
                 });
@@ -127,9 +127,9 @@ public class IdempotencyServiceImplTest {
 
     @Test
     void testDeleteExpired_ShouldRemoveOnlyExpiredKeys() {
-        service.execute(USER, "k1", "hash", () -> "old");
+        service.execute(USER, "k1", "hash", String.class, () -> "old");
         now.set(now.get().plus(Duration.ofHours(1)));
-        service.execute(USER, "k2", "hash", () -> "new");
+        service.execute(USER, "k2", "hash", String.class, () -> "new");
         now.set(now.get().plus(Duration.ofHours(23)));
         service.deleteExpired();
         assertEquals(1, repository.count());

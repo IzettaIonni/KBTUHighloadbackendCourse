@@ -1,0 +1,15 @@
+# Profile "pg": PostgreSQL storage instead of memory (SIS #3). Start: --spring.profiles.active=pg
+# Every value can be overridden on the command line, e.g. --blog.db.pool=none (scripts/stage.sh does that).
+blog:
+  db:
+    url: jdbc:postgresql://localhost:15432/blog
+    replica-url:            # empty: reads go to the primary; jdbc:postgresql://localhost:15433/blog for the replica
+    user: postgres
+    password: postgres
+    pool: hikari            # none: new connection per transaction; hikari: connection pool
+    pool-size: 10
+
+# the controller logs every request at INFO; at thousands of requests per second that alone changes latency
+logging:
+  level:
+    kz.insar.blogplatform: WARN

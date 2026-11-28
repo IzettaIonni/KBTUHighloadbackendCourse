@@ -87,6 +87,17 @@ public class PostController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    @GetMapping("/{id}/comments")
+    public CommentPageDTO listComments(@PathVariable long id,
+                                       @Nullable @RequestParam(required = false) String cursor,
+                                       @Nullable @RequestParam(required = false) Integer limit) {
+        log.info("request listComments of post = " + id + " with cursor = " + cursor + " and limit = " + limit);
+        var params = apiConverter.toDomainCommentPageParams(cursor, limit);
+        var response = withFaults(() -> apiConverter.toApi(postService.listComments(PostId.of(id), params)));
+        log.info("request successfully done");
+        return response;
+    }
+
     @PutMapping("/{id}/like")
     public PostDTO likePost(@PathVariable long id,
                             @Nullable @RequestHeader(value = USER_HEADER, required = false) String user) {

@@ -1,12 +1,6 @@
 package kz.insar.blogplatform.bench;
 
-import kz.insar.blogplatform.BlogPlatformApplication;
 import kz.insar.blogplatform.client.*;
-import kz.insar.blogplatform.domain.PostCreate;
-import kz.insar.blogplatform.domain.UserId;
-import kz.insar.blogplatform.services.PostService;
-import org.springframework.boot.Banner;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 
 import java.io.IOException;
 import java.net.URI;
@@ -15,8 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -26,167 +19,150 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.ToDoubleFunction;
 
 /**
- * REST/JSON over HTTP/2 (h2c): latency, throughput and bytes per request on one server (same JVM), localhost.
- * Run: ./mvnw compile exec:java -Dexec.mainClass=kz.insar.blogplatform.bench.Bench
+ * Database benchmark (SIS #3): latency percentiles and throughput of every operation against a server that runs
+ * separately with the settings of one stage (scripts/stage.sh starts it, runs this class and stops it).
+ * <p>
+ * Closed model like in SIS #2: {@code clients} threads, each sends a request, waits for the full response, sends
+ * the next one. Per scenario: warm-up (thrown away: JIT, connection pool, Postgres cache), then the measured phase;
+ * every metric is the median of {@code runs} runs. No retries and a long timeout: we measure raw latency,
+ * a retry or a 100 ms timeout would hide exactly the slow queries we are looking for.
+ * <p>
+ * Output: results/&lt;stage&gt;.csv (every run plus the median), then results/results.md is regenerated
+ * from all stages (BenchReport).
+ * <p>
+ * Run: ./mvnw -q compile exec:java -Dexec.mainClass=kz.insar.blogplatform.bench.Bench -Dbench.stage=S0 -Dbench.posts=1000000
  */
 public class Bench {
 
-    static final int SEED_POSTS = 1_000;
-    static final int WARMUP_REQUESTS = 2_000;
-    static final int MEASURED_REQUESTS = 20_000;
-    static final int[] CLIENTS = {1, 16};
-    static final int RUNS = 3;
-    static final int WIRE_REQUESTS = 2_000;
-    static final Path RESULTS_FILE = Path.of("results.md");
+    static final String URL = System.getProperty("bench.url", "http://localhost:8080");
+    static final String STAGE = System.getProperty("bench.stage", "S?");
+    static final String DESCRIPTION = System.getProperty("bench.description", "");
+    static final long POSTS = Long.parseLong(System.getProperty("bench.posts", "1000000"));
+    static final int CLIENTS = Integer.parseInt(System.getProperty("bench.clients", "16"));
+    static final int RUNS = Integer.parseInt(System.getProperty("bench.runs", "3"));
+    static final int WARMUP_SECONDS = Integer.parseInt(System.getProperty("bench.warmup", "5"));
+    static final int MEASURE_SECONDS = Integer.parseInt(System.getProperty("bench.duration", "20"));
+    static final Duration TIMEOUT = Duration.ofSeconds(30);
+    static final int PAGE_SIZE = 20;
+    static final Path RESULTS_DIR = Path.of("results");
 
-    enum Scenario { getPost, listPosts, createComment }
+    /**
+     * One scenario per operation, so every stage can be explained per query; "mixed" is the SIS #1 workload
+     * (~95% reads, ~5% writes) that tells whether the service as a whole meets p99 < 120 ms.
+     */
+    enum Scenario { getPost, listPosts, listComments, likePost, createComment, mixed }
 
-    record Measurement(Scenario scenario, int clients,
-                       double p50, double p95, double p99, double max, double rps,
-                       double bodyBytes, double wireBytes, long errors) {
+    record Measurement(Scenario scenario, long requests, long errors, double rps,
+                       double p50, double p95, double p99, double max) {
     }
 
-    private final int port;
-    private final List<Long> postIds;
-    private final HttpClient httpClient = newHttpClient();
-
-    Bench(int port, List<Long> postIds) {
-        this.port = port;
-        this.postIds = postIds;
+    /**
+     * Paging state of one client: a "session" reads a random number of pages of the feed or of the comments
+     * of one post by following next_cursor, then starts again from the first page.
+     */
+    static final class ClientState {
+        String feedCursor;
+        int feedPagesLeft;
+        long commentsPostId;
+        String commentsCursor;
+        int commentsPagesLeft;
     }
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_2)
+            .connectTimeout(TIMEOUT)
+            .build();
 
     public static void main(String[] args) throws Exception {
-        var context = new SpringApplicationBuilder(BlogPlatformApplication.class)
-                .bannerMode(Banner.Mode.OFF)
-                .run("--server.port=0", "--logging.level.kz.insar.blogplatform=WARN");
-        int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
-
-        var postService = context.getBean(PostService.class);
-        List<Long> postIds = new ArrayList<>();
-        for (int i = 0; i < SEED_POSTS; i++) {
-            var post = postService.createPost(PostCreate.builder()
-                    .author(UserId.of("seed-user-" + (i % 50)))
-                    .text("Seed post #" + i + ": a short blog post text of about one hundred characters, like a tweet.")
-                    .build(), null);
-            postIds.add(post.getId().getId());
-        }
-
-        var bench = new Bench(port, postIds);
-        bench.checkHttp2();
+        System.out.printf("stage %s (%s): %s, %d posts, %d clients, %d runs x (%d s warm-up + %d s), timeout %d s%n",
+                STAGE, DESCRIPTION, URL, POSTS, CLIENTS, RUNS, WARMUP_SECONDS, MEASURE_SECONDS, TIMEOUT.toSeconds());
+        var bench = new Bench();
+        bench.checkServer();
         List<List<Measurement>> runs = new ArrayList<>();
         for (int run = 1; run <= RUNS; run++) {
             System.out.println("run " + run + " of " + RUNS);
             List<Measurement> measurements = new ArrayList<>();
             for (Scenario scenario : Scenario.values()) {
-                double wireBytes = bench.measureWireBytes(scenario);
-                for (int clients : CLIENTS) {
-                    var m = bench.measure(scenario, clients, wireBytes);
-                    System.out.printf("  %-13s %2d clients: p50 %.3f ms, p99 %.3f ms, %.0f rps%n",
-                            scenario, clients, m.p50(), m.p99(), m.rps());
-                    measurements.add(m);
-                }
+                var m = bench.measure(scenario);
+                System.out.printf(Locale.ROOT, "  %-13s p50 %8.2f ms  p95 %8.2f ms  p99 %8.2f ms  %8.0f rps  %d errors%n",
+                        scenario, m.p50(), m.p95(), m.p99(), m.rps(), m.errors());
+                measurements.add(m);
             }
             runs.add(measurements);
         }
-
-        var table = renderTable(median(runs));
-        System.out.println();
-        System.out.println(table);
-        Files.writeString(RESULTS_FILE, renderReport(table));
-        System.out.println("written to " + RESULTS_FILE.toAbsolutePath());
-
-        context.close();
-        System.exit(0);
-    }
-
-    private static HttpClient newHttpClient() {
-        return HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_2)
-                .connectTimeout(ClientTimeouts.CONNECT)
-                .build();
+        Files.createDirectories(RESULTS_DIR);
+        var csv = RESULTS_DIR.resolve(STAGE + ".csv");
+        Files.writeString(csv, renderCsv(runs));
+        System.out.println("written to " + csv.toAbsolutePath());
+        BenchReport.write(RESULTS_DIR);
     }
 
     /**
-     * Fails fast if the server did not upgrade the connection to HTTP/2.
+     * Fails fast if the server is not up, has no data or did not upgrade the connection to HTTP/2.
      */
-    void checkHttp2() throws Exception {
-        var response = httpClient.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/posts?limit=1"))
-                .GET()
-                .build(), HttpResponse.BodyHandlers.discarding());
+    void checkServer() throws Exception {
+        var response = httpClient.send(HttpRequest.newBuilder(URI.create(URL + "/posts/" + POSTS)).GET().timeout(TIMEOUT).build(),
+                HttpResponse.BodyHandlers.discarding());
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException("GET /posts/" + POSTS + " returned " + response.statusCode()
+                    + ": is the data loaded and bench.posts right?");
+        }
         if (response.version() != HttpClient.Version.HTTP_2) {
-            throw new IllegalStateException("server answered with " + response.version() + ", expected HTTP/2");
+            throw new IllegalStateException("server answered with " + response.version() + ", expected HTTP_2");
         }
+    }
+
+    Measurement measure(Scenario scenario) throws Exception {
+        List<BlogClient> clients = new ArrayList<>();
+        List<ClientState> states = new ArrayList<>();
+        for (int i = 0; i < CLIENTS; i++) {
+            clients.add(new RestBlogClient(URL, httpClient, new RetryExecutor(1), TIMEOUT, TIMEOUT));
+            states.add(new ClientState());
+        }
+        load(clients, states, scenario, WARMUP_SECONDS, new ArrayList<>(), new AtomicLong());
+
+        List<Long> latencies = Collections.synchronizedList(new ArrayList<>());
+        var errors = new AtomicLong();
+        long started = System.nanoTime();
+        load(clients, states, scenario, MEASURE_SECONDS, latencies, errors);
+        double seconds = (System.nanoTime() - started) / 1e9;
+
+        long[] sorted = latencies.stream().mapToLong(Long::longValue).sorted().toArray();
+        if (sorted.length == 0) {
+            return new Measurement(scenario, 0, errors.get(), 0, 0, 0, 0, 0);
+        }
+        return new Measurement(scenario, sorted.length, errors.get(), sorted.length / seconds,
+                millis(percentile(sorted, 0.50)), millis(percentile(sorted, 0.95)),
+                millis(percentile(sorted, 0.99)), millis(sorted[sorted.length - 1]));
     }
 
     /**
-     * Bytes on the wire per request (both directions): HTTP/2 frames with HPACK headers and bodies,
-     * including the connection setup spread over WIRE_REQUESTS requests. Sent through ByteCountingProxy
-     * on a fresh connection, one client.
+     * Every client sends requests until the end of the phase; a request that is still running then finishes
+     * and is counted (its latency is real).
      */
-    double measureWireBytes(Scenario scenario) throws Exception {
-        try (var proxy = new ByteCountingProxy(port)) {
-            var client = new RestBlogClient("http://127.0.0.1:" + proxy.getPort(), newHttpClient(), new RetryExecutor());
-            for (int i = 0; i < WIRE_REQUESTS; i++) {
-                call(client, scenario);
-            }
-            // let the relay threads count the last frames
-            Thread.sleep(100);
-            return (double) proxy.getBytes() / WIRE_REQUESTS;
-        }
-    }
-
-    Measurement measure(Scenario scenario, int clients, double wireBytes) throws Exception {
-        List<BlogClient> pool = new ArrayList<>();
-        for (int i = 0; i < clients; i++) {
-            pool.add(new RestBlogClient("http://localhost:" + port, httpClient, new RetryExecutor()));
-        }
-        try {
-            load(pool, scenario, WARMUP_REQUESTS);
-            pool.forEach(client -> client.getTraffic().reset());
-
-            var errors = new AtomicLong();
-            long started = System.nanoTime();
-            long[] latencies = load(pool, scenario, MEASURED_REQUESTS, errors);
-            double seconds = (System.nanoTime() - started) / 1e9;
-
-            Arrays.sort(latencies);
-            long requests = pool.stream().mapToLong(client -> client.getTraffic().getRequests()).sum();
-            long body = pool.stream().mapToLong(client -> client.getTraffic().getBodyBytes()).sum();
-            return new Measurement(scenario, clients,
-                    millis(percentile(latencies, 0.50)), millis(percentile(latencies, 0.95)),
-                    millis(percentile(latencies, 0.99)), millis(latencies[latencies.length - 1]),
-                    latencies.length / seconds,
-                    (double) body / requests, wireBytes, errors.get());
-        } finally {
-            pool.forEach(BlogClient::close);
-        }
-    }
-
-    private long[] load(List<BlogClient> pool, Scenario scenario, int total) throws Exception {
-        return load(pool, scenario, total, new AtomicLong());
-    }
-
-    private long[] load(List<BlogClient> pool, Scenario scenario, int total, AtomicLong errors) throws Exception {
-        int perClient = total / pool.size();
-        long[] latencies = new long[perClient * pool.size()];
-        ExecutorService executor = Executors.newFixedThreadPool(pool.size());
+    private void load(List<BlogClient> clients, List<ClientState> states, Scenario scenario, int seconds,
+                      List<Long> latencies, AtomicLong errors) throws InterruptedException {
+        ExecutorService executor = Executors.newFixedThreadPool(clients.size());
         var start = new CountDownLatch(1);
-        var done = new CountDownLatch(pool.size());
-        for (int c = 0; c < pool.size(); c++) {
-            var client = pool.get(c);
-            int offset = c * perClient;
+        var done = new CountDownLatch(clients.size());
+        long[] end = new long[1];
+        for (int c = 0; c < clients.size(); c++) {
+            var client = clients.get(c);
+            var state = states.get(c);
             executor.execute(() -> {
                 try {
                     start.await();
-                    for (int i = 0; i < perClient; i++) {
+                    List<Long> own = new ArrayList<>();
+                    while (System.nanoTime() < end[0]) {
                         long t0 = System.nanoTime();
                         try {
-                            call(client, scenario);
+                            call(client, state, scenario);
                         } catch (BlogClientException e) {
                             errors.incrementAndGet();
                         }
-                        latencies[offset + i] = System.nanoTime() - t0;
+                        own.add(System.nanoTime() - t0);
                     }
+                    latencies.addAll(own);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } finally {
@@ -194,21 +170,73 @@ public class Bench {
                 }
             });
         }
+        end[0] = System.nanoTime() + seconds * 1_000_000_000L;
         start.countDown();
         done.await();
         executor.shutdown();
-        return latencies;
     }
 
-    private void call(BlogClient client, Scenario scenario) {
+    private void call(BlogClient client, ClientState state, Scenario scenario) {
+        var operation = scenario == Scenario.mixed ? pickMixed() : scenario;
         var random = ThreadLocalRandom.current();
-        long postId = postIds.get(random.nextInt(postIds.size()));
-        switch (scenario) {
-            case getPost -> client.getPost(postId);
-            case listPosts -> client.listPosts(null, 20);
-            case createComment -> client.createComment("bench-user", UUID.randomUUID().toString(), postId,
-                    "Benchmark comment: thanks for the post!");
+        switch (operation) {
+            case getPost -> client.getPost(uniformPost());
+            case listPosts -> {
+                if (state.feedPagesLeft == 0) {
+                    state.feedCursor = null;
+                    state.feedPagesLeft = 1 + random.nextInt(10);
+                }
+                var page = client.listPosts(state.feedCursor, PAGE_SIZE);
+                state.feedCursor = page.getNextCursor();
+                state.feedPagesLeft = state.feedCursor == null ? 0 : state.feedPagesLeft - 1;
+            }
+            case listComments -> {
+                if (state.commentsPagesLeft == 0) {
+                    state.commentsPostId = popularPost();
+                    state.commentsCursor = null;
+                    state.commentsPagesLeft = 1 + random.nextInt(5);
+                }
+                var page = client.listComments(state.commentsPostId, state.commentsCursor, PAGE_SIZE);
+                state.commentsCursor = page.getNextCursor();
+                state.commentsPagesLeft = state.commentsCursor == null ? 0 : state.commentsPagesLeft - 1;
+            }
+            case likePost -> client.likePost("bench-" + random.nextInt(1_000_000), uniformPost());
+            case createComment -> client.createComment("bench-" + random.nextInt(1_000_000),
+                    UUID.randomUUID().toString(), uniformPost(), "Benchmark comment: thanks for the post!");
+            case mixed -> throw new IllegalStateException();
         }
+    }
+
+    /**
+     * 40% getPost, 30% listPosts, 25% listComments, 3% likePost, 2% createComment.
+     */
+    private static Scenario pickMixed() {
+        int r = ThreadLocalRandom.current().nextInt(100);
+        if (r < 40) {
+            return Scenario.getPost;
+        }
+        if (r < 70) {
+            return Scenario.listPosts;
+        }
+        if (r < 95) {
+            return Scenario.listComments;
+        }
+        return r < 98 ? Scenario.likePost : Scenario.createComment;
+    }
+
+    /**
+     * Ids of db/load.sql are 1..posts.
+     */
+    private static long uniformPost() {
+        return 1 + ThreadLocalRandom.current().nextLong(POSTS);
+    }
+
+    /**
+     * Same skew as the comments in db/load.sql: people read the comments of popular posts more often.
+     */
+    private static long popularPost() {
+        double r = ThreadLocalRandom.current().nextDouble();
+        return 1 + (long) Math.floor(POSTS * r * r * r);
     }
 
     private static long percentile(long[] sorted, double q) {
@@ -228,13 +256,10 @@ public class Bench {
         for (int i = 0; i < runs.get(0).size(); i++) {
             int index = i;
             var same = runs.stream().map(run -> run.get(index)).toList();
-            var first = same.get(0);
-            result.add(new Measurement(first.scenario(), first.clients(),
-                    median(same, Measurement::p50), median(same, Measurement::p95),
-                    median(same, Measurement::p99), median(same, Measurement::max),
-                    median(same, Measurement::rps), median(same, Measurement::bodyBytes),
-                    median(same, Measurement::wireBytes),
-                    same.stream().mapToLong(Measurement::errors).sum()));
+            result.add(new Measurement(same.get(0).scenario(),
+                    (long) median(same, Measurement::requests), (long) median(same, Measurement::errors),
+                    median(same, Measurement::rps), median(same, Measurement::p50), median(same, Measurement::p95),
+                    median(same, Measurement::p99), median(same, Measurement::max)));
         }
         return result;
     }
@@ -244,45 +269,23 @@ public class Bench {
         return sorted[sorted.length / 2];
     }
 
-    static String renderTable(List<Measurement> measurements) {
-        var sb = new StringBuilder();
-        sb.append("| Scenario | Clients | p50, ms | p95, ms | p99, ms | max, ms | RPS "
-                + "| Body, B/req | Headers + framing, B/req | Wire total, B/req | Errors |\n");
-        sb.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
-        for (var m : measurements) {
-            sb.append(String.format(Locale.ROOT, "| %s | %d | %.3f | %.3f | %.3f | %.3f | %.0f | %.0f | %.0f | %.0f | %d |%n",
-                    m.scenario(), m.clients(), m.p50(), m.p95(), m.p99(), m.max(), m.rps(),
-                    m.bodyBytes(), m.wireBytes() - m.bodyBytes(),
-                    m.wireBytes(), m.errors()));
+    static final String CSV_HEADER = "stage,description,run,scenario,clients,requests,errors,rps,p50_ms,p95_ms,p99_ms,max_ms,"
+            + "posts,warmup_s,duration_s";
+
+    private static String renderCsv(List<List<Measurement>> runs) throws IOException {
+        var sb = new StringBuilder(CSV_HEADER).append('\n');
+        for (int run = 0; run < runs.size(); run++) {
+            appendRows(sb, String.valueOf(run + 1), runs.get(run));
         }
+        appendRows(sb, "median", median(runs));
         return sb.toString();
     }
 
-    private static String renderReport(String table) {
-        return "# Benchmark results\n\n"
-                + "Generated by `Bench` on " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) + ".\n\n"
-                + "- Environment: " + environment() + "\n"
-                + "- Server and clients in one JVM, localhost. " + SEED_POSTS + " seeded posts.\n"
-                + "- Per scenario: " + WARMUP_REQUESTS + " warm-up requests, then " + MEASURED_REQUESTS
-                + " measured requests split between the clients. Median of " + RUNS + " runs.\n"
-                + "- REST over HTTP/2 cleartext (h2c), `java.net.http.HttpClient`: all clients share one multiplexed connection.\n"
-                + "- Body: request body + response body.\n"
-                + "- Wire total: real bytes over the socket in both directions (HTTP/2 frames, HPACK headers, bodies),"
-                + " measured through a TCP relay on " + WIRE_REQUESTS + " sequential requests on a fresh connection;"
-                + " headers + framing = wire total - body.\n\n"
-                + table;
-    }
-
-    private static String environment() {
-        var cpu = "unknown CPU";
-        try {
-            var process = new ProcessBuilder("sysctl", "-n", "machdep.cpu.brand_string").start();
-            cpu = new String(process.getInputStream().readAllBytes()).trim();
-        } catch (IOException ignored) {
-            // not macOS
+    private static void appendRows(StringBuilder sb, String run, List<Measurement> measurements) {
+        for (var m : measurements) {
+            sb.append(String.format(Locale.ROOT, "%s,%s,%s,%s,%d,%d,%d,%.1f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d%n",
+                    STAGE, DESCRIPTION.replace(',', ';'), run, m.scenario(), CLIENTS, m.requests(), m.errors(), m.rps(),
+                    m.p50(), m.p95(), m.p99(), m.max(), POSTS, WARMUP_SECONDS, MEASURE_SECONDS));
         }
-        return cpu + ", " + Runtime.getRuntime().availableProcessors() + " cores, "
-                + System.getProperty("os.name") + " " + System.getProperty("os.version")
-                + ", Java " + System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")";
     }
 }

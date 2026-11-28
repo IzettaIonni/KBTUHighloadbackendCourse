@@ -1,7 +1,10 @@
 package kz.insar.blogplatform.helpers;
 
 import kz.insar.blogplatform.common.FaultInjector;
+import kz.insar.blogplatform.domain.Comment;
+import kz.insar.blogplatform.domain.CommentCreate;
 import kz.insar.blogplatform.domain.Post;
+import kz.insar.blogplatform.domain.UserId;
 import kz.insar.blogplatform.helpers.post.TestPostCreator;
 import kz.insar.blogplatform.repositories.CommentRepository;
 import kz.insar.blogplatform.repositories.IdempotencyRepository;
@@ -46,6 +49,22 @@ public class BlogPlatformServiceHelper {
             posts.add(createRandomPost());
         }
         return posts;
+    }
+
+    /**
+     * Comments are created one after another, many of them in the same millisecond:
+     * the order then depends on the id, which is what the (created_at, id) keyset has to handle.
+     */
+    public List<Comment> createComments(Post post, int count) {
+        List<Comment> comments = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            comments.add(postService.createComment(CommentCreate.builder()
+                    .postId(post.getId())
+                    .author(UserId.of("commenter-" + (i % 5)))
+                    .text("comment #" + i)
+                    .build(), null));
+        }
+        return comments;
     }
 
     public long countPosts() {

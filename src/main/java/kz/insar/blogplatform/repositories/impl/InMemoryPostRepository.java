@@ -3,6 +3,7 @@ package kz.insar.blogplatform.repositories.impl;
 import kz.insar.blogplatform.domain.PostCursor;
 import kz.insar.blogplatform.repositories.PostRepository;
 import kz.insar.blogplatform.repositories.entities.PostEntity;
+import org.springframework.context.annotation.Profile;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Repository;
 
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Repository
+@Profile("!pg")
 public class InMemoryPostRepository implements PostRepository {
 
     private record TimelineKey(Instant createdAt, Long postId) {
@@ -60,6 +62,24 @@ public class InMemoryPostRepository implements PostRepository {
             result.add(entity);
         }
         return result;
+    }
+
+    @Override
+    public Optional<PostEntity> incrementLikeCount(Long id) {
+        var entity = posts.get(id);
+        if (entity != null) {
+            entity.getLikeCount().incrementAndGet();
+        }
+        return Optional.ofNullable(entity);
+    }
+
+    @Override
+    public Optional<PostEntity> incrementCommentCount(Long id) {
+        var entity = posts.get(id);
+        if (entity != null) {
+            entity.getCommentCount().incrementAndGet();
+        }
+        return Optional.ofNullable(entity);
     }
 
     @Override

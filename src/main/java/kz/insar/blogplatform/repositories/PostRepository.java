@@ -25,6 +25,16 @@ public interface PostRepository {
      */
     List<PostEntity> findPage(@Nullable PostCursor after, int limit);
 
+    /**
+     * Adds one to like_count and returns the post with the new value.
+     */
+    Optional<PostEntity> incrementLikeCount(Long id);
+
+    /**
+     * Adds one to comment_count and returns the post with the new value.
+     */
+    Optional<PostEntity> incrementCommentCount(Long id);
+
     long count();
 
     void deleteAll();

@@ -65,8 +65,8 @@ public class PostServiceImplTest {
 
     @SuppressWarnings("unchecked")
     private <T> void expectIdempotentCall(UserId user, String key) {
-        expect(idempotencyServiceMock.<T>execute(eq(user), eq(key), anyString(), anyObject()))
-                .andAnswer(() -> ((Supplier<T>) getCurrentArgument(3)).get());
+        expect(idempotencyServiceMock.<T>execute(eq(user), eq(key), anyString(), anyObject(), anyObject()))
+                .andAnswer(() -> ((Supplier<T>) getCurrentArgument(4)).get());
     }
 
     @Test
@@ -145,6 +145,8 @@ public class PostServiceImplTest {
         var entity = postEntity(5L, "2026-10-30T20:30:20Z", 1);
         expect(postRepositoryMock.findById(PostId.of(5L))).andReturn(Optional.of(entity));
         expect(likeRepositoryMock.save(PostId.of(5L), UserId.of("u2"))).andReturn(true);
+        expect(postRepositoryMock.incrementLikeCount(5L))
+                .andReturn(Optional.of(postEntity(5L, "2026-10-30T20:30:20Z", 2)));
         control.replay();
         //when
         var actual = service.likePost(PostId.of(5L), UserId.of("u2"));
@@ -226,6 +228,8 @@ public class PostServiceImplTest {
             entity.setCommentId(9L);
             return entity;
         });
+        // the strict mock checks that the counter is increased after the comment is saved
+        expect(postRepositoryMock.incrementCommentCount(5L)).andReturn(Optional.of(post));
         control.replay();
         //when
         var actual = service.createComment(CommentCreate.builder()
@@ -236,7 +240,49 @@ public class PostServiceImplTest {
         //then
         control.verify();
         assertEquals(CommentId.of(9L), actual.getId());
-        assertEquals(1, post.getCommentCount().get());
+    }
+
+    private static CommentEntity commentEntity(long id, String createdAt) {
+        return CommentEntity.builder()
+                .commentId(id)
+                .postId(5L)
+                .authorId("u2")
+                .text("comment " + id)
+                .createdAt(T(createdAt))
+                .build();
+    }
+
+    @Test
+    void testListComments_ShouldReturnNextCursorIfMoreCommentsExist() {
+        //given
+        var entities = List.of(
+                commentEntity(1L, "2026-10-30T20:31:00Z"),
+                commentEntity(2L, "2026-10-30T20:31:01Z"),
+                commentEntity(3L, "2026-10-30T20:31:02Z"));
+        expect(postRepositoryMock.findById(PostId.of(5L)))
+                .andReturn(Optional.of(postEntity(5L, "2026-10-30T20:30:20Z", 0)));
+        expect(commentRepositoryMock.findPage(5L, null, 3)).andReturn(entities);
+        control.replay();
+        //when
+        var actual = service.listComments(PostId.of(5L), CommentPageParams.builder().limit(2).build());
+        //then
+        control.verify();
+        assertEquals(List.of(CommentId.of(1L), CommentId.of(2L)),
+                actual.getComments().stream().map(Comment::getId).toList());
+        var expectedCursor = CommentCursor.builder()
+                .createdAt(T("2026-10-30T20:31:01Z"))
+                .id(CommentId.of(2L))
+                .build();
+        assertEquals(expectedCursor, actual.getNextCursor());
+    }
+
+    @Test
+    void testListComments_ShouldThrowIfPostNotFound() {
+        expect(postRepositoryMock.findById(PostId.of(5L))).andReturn(Optional.empty());
+        control.replay();
+        assertThrows(ObjectNotFoundException.class,
+                () -> service.listComments(PostId.of(5L), CommentPageParams.builder().limit(2).build()));
+        control.verify();
     }
 
     @Test

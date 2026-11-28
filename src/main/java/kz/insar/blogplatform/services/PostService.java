@@ -12,6 +12,11 @@ public interface PostService {
 
     Comment createComment(CommentCreate request, @Nullable String idempotencyKey);
 
+    /**
+     * Comments of a post, oldest first, keyset pagination like the feed.
+     */
+    CommentPage listComments(PostId postId, CommentPageParams params);
+
     Post likePost(PostId id, UserId user);
 
 }
