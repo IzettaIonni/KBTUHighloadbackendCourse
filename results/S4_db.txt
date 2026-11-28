@@ -1,0 +1,36 @@
+S4: + read-only transactions on the streaming replica
+
+primary, during the benchmark incl. warm-ups (S4: incl. the lag sampler, one connection per second):
+  connections opened: 303
+  transactions committed: 137021, rolled back: 0
+
+primary, top statements by total execution time (pg_stat_statements):
+ calls  | total_ms | mean_ms | max_ms |  rows  | blks_hit | blks_read | read_ms |                                                     query                                                      
+--------+----------+---------+--------+--------+----------+-----------+---------+----------------------------------------------------------------------------------------------------------------
+  45940 |  98254.7 |   2.139 |  189.0 |  45940 |   597050 |     53700 | 74283.3 | INSERT INTO comments (post_id, author_id, text, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+ 136022 |  74444.2 |   0.547 |  166.8 | 136022 |   514744 |     30831 | 33697.0 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+  90082 |  45190.8 |   0.502 |   83.1 |  90082 |  1251320 |     16594 | 16611.2 | INSERT INTO likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+  45940 |  17053.8 |   0.371 |   55.0 |  45940 |   366680 |      3030 |  2650.8 | INSERT INTO idempotency_keys (user_id, key, request_hash, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO N
+  90082 |  10893.4 |   0.121 |   56.5 |  90082 |   690955 |      4820 |  4053.8 | UPDATE posts SET like_count = like_count + $2 WHERE id = $1 RETURNING id, author_id, text, created_at, like_co
+  45940 |   6577.4 |   0.143 |   62.0 |  45940 |   299915 |        59 |    31.9 | UPDATE idempotency_keys SET response = $1::jsonb WHERE user_id = $2 AND key = $3
+  45940 |   5217.6 |   0.114 |  126.4 |  45940 |   340657 |      1199 |  1435.2 | UPDATE posts SET comment_count = comment_count + $2 WHERE id = $1 RETURNING id, author_id, text, created_at, l
+ 136022 |    173.0 |   0.001 |    7.1 |      0 |        0 |         0 |     0.0 | BEGIN
+     10 |      0.0 |   0.001 |    0.0 |      0 |        0 |         0 |     0.0 | COMMIT
+(9 rows)
+
+replica, during the benchmark incl. warm-ups:
+  connections opened: 1
+  transactions committed: 704003, rolled back: 0
+
+replica, top statements by total execution time (pg_stat_statements):
+ calls  | total_ms | mean_ms | max_ms |  rows   | blks_hit | blks_read | read_ms  |                                                     query                                                      
+--------+----------+---------+--------+---------+----------+-----------+----------+----------------------------------------------------------------------------------------------------------------
+  87107 | 403718.5 |   4.635 |  826.7 |  894118 |   750028 |    408452 | 304746.7 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 ORDER BY created_at, id LIMIT
+ 403781 | 297505.7 |   0.737 | 1603.8 |  403781 |  1456170 |    160664 | 218072.8 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+  38814 | 207146.9 |   5.337 |  491.2 |  710947 |   621312 |    209648 | 147471.8 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 AND (created_at, id) > ($2, $
+ 246036 |  28109.2 |   0.114 |   87.5 | 5166756 |  5908441 |       420 |    484.5 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE (created_at, id) < ($1, $2)
+  54431 |   6485.4 |   0.119 |   86.8 | 1143051 |  1339798 |       110 |    104.4 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts ORDER BY created_at DESC, id DESC
+ 704248 |    627.8 |   0.001 |   17.5 |       0 |        0 |         0 |      0.0 | BEGIN
+      9 |      0.0 |   0.002 |    0.0 |       0 |        0 |         0 |      0.0 | COMMIT
+(7 rows)
+

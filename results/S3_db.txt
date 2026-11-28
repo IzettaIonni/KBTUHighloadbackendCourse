@@ -1,0 +1,26 @@
+S3: + comments partitioned by HASH (post_id), 8 partitions
+
+primary, during the benchmark incl. warm-ups (S4: incl. the lag sampler, one connection per second):
+  connections opened: 1
+  transactions committed: 1396443, rolled back: 0
+
+primary, top statements by total execution time (pg_stat_statements):
+  calls  | total_ms | mean_ms | max_ms |  rows   | blks_hit | blks_read | read_ms |                                                     query                                                      
+---------+----------+---------+--------+---------+----------+-----------+---------+----------------------------------------------------------------------------------------------------------------
+  165968 | 117230.1 |   0.706 |   36.2 | 1699210 |  1482390 |    720029 | 67854.1 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 ORDER BY created_at, id LIMIT
+  977593 |  99905.8 |   0.102 |   37.6 |  977593 |  3568058 |    350682 | 33868.6 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+   75164 |  63872.8 |   0.850 |   43.9 | 1377557 |  1242086 |    366149 | 32094.0 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 AND (created_at, id) > ($2, $
+   95276 |  41115.5 |   0.432 |   38.1 |   95276 |  1248191 |    104448 | 19544.6 | INSERT INTO comments (post_id, author_id, text, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+  179223 |  31573.9 |   0.176 |   41.1 |  179223 |  2485155 |     42340 |  7140.2 | INSERT INTO likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+  343355 |  29939.7 |   0.087 |   17.9 | 7210455 |  8240375 |       145 |    15.0 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE (created_at, id) < ($1, $2)
+   95276 |  13663.0 |   0.143 |   17.2 |   95276 |   767581 |     12585 |  2214.7 | INSERT INTO idempotency_keys (user_id, key, request_hash, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO N
+ 1122862 |   9367.2 |   0.008 |   11.9 |       0 |        0 |         0 |     0.0 | BEGIN READ ONLY
+   95276 |   7409.6 |   0.078 |   17.4 |   95276 |   599263 |       193 |    29.1 | UPDATE idempotency_keys SET response = $1::jsonb WHERE user_id = $2 AND key = $3
+  179223 |   7342.7 |   0.041 |   27.5 |  179223 |  1270342 |       502 |   232.3 | UPDATE posts SET like_count = like_count + $2 WHERE id = $1 RETURNING id, author_id, text, created_at, like_co
+   76413 |   6594.6 |   0.086 |   11.4 | 1604673 |  1833893 |        19 |     8.3 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts ORDER BY created_at DESC, id DESC
+   95276 |   4677.1 |   0.049 |   33.1 |   95276 |   683273 |       360 |   287.4 | UPDATE posts SET comment_count = comment_count + $2 WHERE id = $1 RETURNING id, author_id, text, created_at, l
+       1 |    627.0 | 626.962 |  627.0 |       0 |        1 |      6499 |   447.1 | DELETE FROM idempotency_keys WHERE expires_at <= $1
+  274499 |    213.5 |   0.001 |    5.8 |       0 |        0 |         0 |     0.0 | BEGIN
+       9 |      0.0 |   0.001 |    0.0 |       0 |        0 |         0 |     0.0 | COMMIT
+(15 rows)
+

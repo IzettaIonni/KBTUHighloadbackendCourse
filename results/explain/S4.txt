@@ -1,0 +1,224 @@
+==================== state
+         at          |  posts  | comments |  likes  
+---------------------+---------+----------+---------
+ 2026-11-28 10:17:20 | 1000000 |  5244228 | 2386746
+(1 row)
+
+    tablename     |       indexname       
+------------------+-----------------------
+ comments         | comments_pkey
+ comments         | comments_post_idx
+ idempotency_keys | idempotency_keys_pkey
+ likes            | likes_pkey
+ posts            | posts_feed_idx
+ posts            | posts_pkey
+(6 rows)
+
+ comments_relkind | partitions 
+------------------+------------
+ p                |          8
+(1 row)
+
+
+==================== getPost: PgPostRepository.findById, post 500000
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
+ Index Scan using posts_pkey on posts  (cost=0.42..8.44 rows=1 width=135) (actual time=0.098..0.099 rows=1 loops=1)
+   Index Cond: (id = 500000)
+   Buffers: shared hit=3 read=1
+   I/O Timings: shared read=0.039
+ Planning:
+   Buffers: shared hit=6 read=3
+   I/O Timings: shared read=0.188
+ Planning Time: 0.578 ms
+ Execution Time: 0.118 ms
+(9 rows)
+
+
+==================== listPosts, first page: PgPostRepository.findPage without cursor, LIMIT 20 + 1
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..5.21 rows=21 width=135) (actual time=0.016..0.063 rows=21 loops=1)
+   Buffers: shared hit=24
+   ->  Index Scan using posts_feed_idx on posts  (cost=0.42..228119.14 rows=1001531 width=135) (actual time=0.015..0.060 rows=21 loops=1)
+         Buffers: shared hit=24
+ Planning Time: 0.074 ms
+ Execution Time: 0.075 ms
+(6 rows)
+
+
+==================== listPosts, next page: PgPostRepository.findPage with a cursor 1000 posts deep
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..5.27 rows=21 width=135) (actual time=0.073..0.510 rows=21 loops=1)
+   Buffers: shared hit=16 read=8
+   I/O Timings: shared read=0.420
+   ->  Index Scan using posts_feed_idx on posts  (cost=0.42..230588.64 rows=1000484 width=135) (actual time=0.072..0.477 rows=21 loops=1)
+         Index Cond: (ROW(created_at, id) < ROW('2026-11-28 00:49:36.524+00'::timestamp with time zone, 526951))
+         Buffers: shared hit=16 read=8
+         I/O Timings: shared read=0.420
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.294 ms
+ Execution Time: 0.537 ms
+(11 rows)
+
+
+==================== for comparison, not used by the application: the same page with OFFSET 1000
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=228.19..232.98 rows=21 width=135) (actual time=4.888..4.918 rows=21 loops=1)
+   Buffers: shared hit=980 read=47
+   I/O Timings: shared read=2.372
+   ->  Index Scan using posts_feed_idx on posts  (cost=0.42..228119.14 rows=1001531 width=135) (actual time=0.022..4.847 rows=1021 loops=1)
+         Buffers: shared hit=980 read=47
+         I/O Timings: shared read=2.372
+ Planning Time: 0.030 ms
+ Execution Time: 4.938 ms
+(8 rows)
+
+
+==================== listComments, first page of the most commented post 1 ( 49865 comments)
+                                                                                 QUERY PLAN                                                                                 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..17.33 rows=21 width=81) (actual time=0.046..0.521 rows=21 loops=1)
+   Buffers: shared hit=24
+   ->  Index Scan using comments_p0_post_id_created_at_id_idx on comments_p0 comments  (cost=0.42..41792.09 rows=51909 width=81) (actual time=0.044..0.517 rows=21 loops=1)
+         Index Cond: (post_id = 1)
+         Buffers: shared hit=24
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.889 ms
+ Execution Time: 0.599 ms
+(9 rows)
+
+
+==================== listComments, next page of the most commented post, cursor 100 comments deep
+                                                                                 QUERY PLAN                                                                                 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..27.32 rows=21 width=81) (actual time=0.085..2.662 rows=21 loops=1)
+   Buffers: shared hit=8 read=16
+   I/O Timings: shared read=2.444
+   ->  Index Scan using comments_p0_post_id_created_at_id_idx on comments_p0 comments  (cost=0.42..41141.85 rows=32129 width=81) (actual time=0.084..2.658 rows=21 loops=1)
+         Index Cond: ((post_id = 1) AND (ROW(created_at, id) > ROW('2026-09-01 16:32:07.816+00'::timestamp with time zone, 3745843)))
+         Buffers: shared hit=8 read=16
+         I/O Timings: shared read=2.444
+ Planning Time: 0.081 ms
+ Execution Time: 2.684 ms
+(9 rows)
+
+
+==================== listComments, first page of a typical post 37514 ( 3 comments)
+                                                                        QUERY PLAN                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=51.58..51.61 rows=12 width=81) (actual time=0.858..0.860 rows=3 loops=1)
+   Buffers: shared hit=8 read=1
+   I/O Timings: shared read=0.048
+   ->  Sort  (cost=51.58..51.61 rows=12 width=81) (actual time=0.857..0.858 rows=3 loops=1)
+         Sort Key: comments.created_at, comments.id
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=8 read=1
+         I/O Timings: shared read=0.048
+         ->  Bitmap Heap Scan on comments_p6 comments  (cost=4.52..51.37 rows=12 width=81) (actual time=0.642..0.662 rows=3 loops=1)
+               Recheck Cond: (post_id = 37514)
+               Heap Blocks: exact=3
+               Buffers: shared hit=5 read=1
+               I/O Timings: shared read=0.048
+               ->  Bitmap Index Scan on comments_p6_post_id_created_at_id_idx  (cost=0.00..4.51 rows=12 width=0) (actual time=0.436..0.436 rows=3 loops=1)
+                     Index Cond: (post_id = 37514)
+                     Buffers: shared hit=2 read=1
+                     I/O Timings: shared read=0.048
+ Planning:
+   Buffers: shared hit=9 read=3 dirtied=1
+   I/O Timings: shared read=0.383
+ Planning Time: 1.711 ms
+ Execution Time: 1.514 ms
+(22 rows)
+
+
+==================== likePost: PgLikeRepository.save + PgPostRepository.incrementLikeCount (rolled back)
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
+ Insert on likes  (cost=0.00..0.01 rows=0 width=0) (actual time=1.045..1.045 rows=0 loops=1)
+   Conflict Resolution: NOTHING
+   Tuples Inserted: 1
+   Conflicting Tuples: 0
+   Buffers: shared hit=17 read=2 dirtied=1
+   I/O Timings: shared read=0.337
+   ->  Result  (cost=0.00..0.01 rows=1 width=48) (actual time=0.007..0.007 rows=1 loops=1)
+ Planning:
+   Buffers: shared hit=2 read=1
+   I/O Timings: shared read=0.030
+ Planning Time: 0.105 ms
+ Trigger for constraint likes_post_id_fkey: time=1.341 calls=1
+ Execution Time: 2.427 ms
+(13 rows)
+
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Update on posts  (cost=0.42..8.45 rows=1 width=14) (actual time=0.666..0.668 rows=1 loops=1)
+   Buffers: shared hit=8 read=1
+   I/O Timings: shared read=0.623
+   ->  Index Scan using posts_pkey on posts  (cost=0.42..8.45 rows=1 width=14) (actual time=0.006..0.006 rows=1 loops=1)
+         Index Cond: (id = 500000)
+         Buffers: shared hit=4
+ Planning Time: 0.025 ms
+ Execution Time: 1.566 ms
+(8 rows)
+
+
+==================== createComment: idempotency key, comment, counter, saved response (rolled back)
+                                               QUERY PLAN                                               
+--------------------------------------------------------------------------------------------------------
+ Insert on idempotency_keys  (cost=0.00..0.01 rows=0 width=0) (actual time=1.235..1.235 rows=0 loops=1)
+   Conflict Resolution: NOTHING
+   Tuples Inserted: 1
+   Conflicting Tuples: 0
+   Buffers: shared hit=23 read=5 dirtied=2
+   I/O Timings: shared read=0.314
+   ->  Result  (cost=0.00..0.01 rows=1 width=136) (actual time=0.007..0.007 rows=1 loops=1)
+ Planning Time: 0.011 ms
+ Execution Time: 1.242 ms
+(9 rows)
+
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
+ Insert on comments  (cost=0.00..0.02 rows=1 width=88) (actual time=2.360..2.361 rows=1 loops=1)
+   Buffers: shared hit=15 read=6 dirtied=3
+   I/O Timings: shared read=1.327
+   ->  Result  (cost=0.00..0.02 rows=1 width=88) (actual time=0.878..0.879 rows=1 loops=1)
+         Buffers: shared hit=10 read=3 dirtied=1
+         I/O Timings: shared read=0.629
+ Planning:
+   Buffers: shared hit=2 read=1
+   I/O Timings: shared read=0.023
+ Planning Time: 0.041 ms
+ Trigger for constraint comments_new_post_id_fkey on comments_p7: time=0.764 calls=1
+ Execution Time: 3.200 ms
+(12 rows)
+
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Update on posts  (cost=0.42..8.45 rows=1 width=14) (actual time=0.017..0.017 rows=1 loops=1)
+   Buffers: shared hit=7
+   ->  Index Scan using posts_pkey on posts  (cost=0.42..8.45 rows=1 width=14) (actual time=0.005..0.006 rows=1 loops=1)
+         Index Cond: (id = 500000)
+         Buffers: shared hit=4
+ Planning Time: 0.023 ms
+ Execution Time: 0.027 ms
+(7 rows)
+
+                                                                  QUERY PLAN                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------
+ Update on idempotency_keys  (cost=0.42..8.44 rows=0 width=0) (actual time=0.023..0.023 rows=0 loops=1)
+   Buffers: shared hit=6
+   ->  Index Scan using idempotency_keys_pkey on idempotency_keys  (cost=0.42..8.44 rows=1 width=38) (actual time=0.016..0.016 rows=1 loops=1)
+         Index Cond: ((user_id = 'explain-user'::text) AND (key = 'explain-key'::text))
+         Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=39 read=5
+   I/O Timings: shared read=0.300
+ Planning Time: 0.553 ms
+ Execution Time: 0.040 ms
+(10 rows)
+

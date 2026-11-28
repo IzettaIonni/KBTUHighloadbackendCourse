@@ -1,0 +1,92 @@
+== scripts/load.sh 
+loading 1000000 posts, 5000000 comments, 2000000 likes
+NOTICE:  table "idempotency_keys" does not exist, skipping
+NOTICE:  table "likes" does not exist, skipping
+NOTICE:  table "comments" does not exist, skipping
+NOTICE:  table "posts" does not exist, skipping
+Time: 2520.410 ms (00:02.520)
+Time: 49863.411 ms (00:49.863)
+Time: 21384.855 ms (00:21.385)
+Time: 7361.314 ms (00:07.361)
+Time: 12960.216 ms (00:12.960)
+Time: 4408.941 ms (00:04.409)
+  posts  | comments |  likes  |  size   
+---------+----------+---------+---------
+ 1000000 |  5000000 | 1997459 | 1317 MB
+(1 row)
+
+secondary indexes: 0 of 2 (db/indexes.sql)
+comments: r (r = plain table, p = partitioned, db/partition.sql)
+streaming replicas: 0
+== scripts/sql.sh db/indexes.sql
+Timing is on.
+CREATE INDEX
+Time: 1065.844 ms (00:01.066)
+CREATE INDEX
+Time: 5770.025 ms (00:05.770)
+ANALYZE
+Time: 585.708 ms
+ANALYZE
+Time: 524.740 ms
+== scripts/sql.sh db/partition.sql
+Timing is on.
+BEGIN
+Time: 0.912 ms
+CREATE TABLE
+Time: 38.018 ms
+CREATE TABLE
+Time: 7.207 ms
+CREATE TABLE
+Time: 3.230 ms
+CREATE TABLE
+Time: 3.734 ms
+CREATE TABLE
+Time: 2.373 ms
+CREATE TABLE
+Time: 2.980 ms
+CREATE TABLE
+Time: 1.966 ms
+CREATE TABLE
+Time: 2.740 ms
+CREATE TABLE
+Time: 1.288 ms
+INSERT 0 5148952
+Time: 64141.711 ms (01:04.142)
+ALTER SEQUENCE
+Time: 14.544 ms
+DROP TABLE
+Time: 9.988 ms
+ALTER TABLE
+Time: 0.895 ms
+ALTER TABLE
+Time: 1.517 ms
+ALTER TABLE
+Time: 0.186 ms
+CREATE INDEX
+Time: 5531.591 ms (00:05.532)
+COMMIT
+Time: 99.825 ms
+ANALYZE
+Time: 2000.725 ms (00:02.001)
+== scripts/env.sh replica
+ Volume "kbtubackendhighload_replica-data"  Creating
+ Volume "kbtubackendhighload_replica-data"  Created
+ Container kbtubackendhighload-primary-1  Running
+ Container kbtubackendhighload-replica-1  Creating
+ Container kbtubackendhighload-replica-1  Created
+ Container kbtubackendhighload-replica-1  Starting
+ Container kbtubackendhighload-replica-1  Started
+replica is streaming, replay lag 0 bytes
+
+real	0m23.757s
+user	0m2.189s
+sys	0m1.209s
+== final state
+  posts  | comments |  likes  |  size   
+---------+----------+---------+---------
+ 1000000 |  5290168 | 2476828 | 1867 MB
+(1 row)
+
+secondary indexes: 2 of 2 (db/indexes.sql)
+comments: p (r = plain table, p = partitioned, db/partition.sql)
+streaming replicas: 1

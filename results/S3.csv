@@ -1,0 +1,25 @@
+stage,description,run,scenario,clients,requests,errors,rps,p50_ms,p95_ms,p99_ms,max_ms,posts,warmup_s,duration_s,app_warmup_s
+S3,+ comments partitioned by HASH (post_id); 8 partitions,1,getPost,16,96191,0,4808.4,3.064,5.442,8.078,55.267,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,1,listPosts,16,93818,0,4689.7,3.247,5.030,7.045,25.604,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,1,listComments,16,49648,0,2481.0,5.786,11.253,15.198,74.579,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,1,likePost,16,49561,0,2476.8,6.206,9.299,12.608,41.702,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,1,createComment,16,24148,0,1206.9,12.137,23.459,34.900,68.676,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,1,mixed,16,55834,0,2790.8,4.716,11.111,17.220,205.788,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,2,getPost,16,94598,0,4726.1,2.987,6.017,10.298,46.639,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,2,listPosts,16,90848,0,4541.4,3.328,5.267,7.973,26.495,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,2,listComments,16,45456,0,2272.1,6.346,12.253,16.530,41.077,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,2,likePost,16,44178,0,2207.2,6.683,11.387,17.199,117.437,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,2,createComment,16,25382,0,1268.4,11.161,20.832,30.850,246.806,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,2,mixed,16,54801,0,2738.9,4.752,11.277,18.288,190.242,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,3,getPost,16,104961,0,5245.6,2.825,4.884,7.090,24.424,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,3,listPosts,16,92222,0,4610.2,3.312,5.065,7.237,24.909,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,3,listComments,16,46255,0,2312.0,6.142,12.378,17.074,44.451,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,3,likePost,16,46155,0,2307.2,6.495,10.178,14.239,225.587,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,3,createComment,16,25460,0,1272.4,11.759,21.457,28.594,60.412,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,3,mixed,16,53859,0,2692.2,4.909,11.220,17.340,194.252,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,median,getPost,16,96191,0,4808.4,2.987,5.442,8.078,46.639,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,median,listPosts,16,92222,0,4610.2,3.312,5.065,7.237,25.604,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,median,listComments,16,46255,0,2312.0,6.142,12.253,16.530,44.451,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,median,likePost,16,46155,0,2307.2,6.495,10.178,14.239,117.437,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,median,createComment,16,25382,0,1268.4,11.759,21.457,30.850,68.676,1000000,5,20,30
+S3,+ comments partitioned by HASH (post_id); 8 partitions,median,mixed,16,54801,0,2738.9,4.752,11.220,17.340,194.252,1000000,5,20,30

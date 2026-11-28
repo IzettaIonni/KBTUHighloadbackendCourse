@@ -23,8 +23,9 @@ import java.util.function.ToDoubleFunction;
  * separately with the settings of one stage (scripts/stage.sh starts it, runs this class and stops it).
  * <p>
  * Closed model like in SIS #2: {@code clients} threads, each sends a request, waits for the full response, sends
- * the next one. Per scenario: warm-up (thrown away: JIT, connection pool, Postgres cache), then the measured phase;
- * every metric is the median of {@code runs} runs. No retries and a long timeout: we measure raw latency,
+ * the next one. The server was just started, so first {@code appWarmup} seconds of the mixed load are thrown away
+ * (JIT of the server, Postgres cache); then per scenario a short warm-up (thrown away) and the measured phase.
+ * Every metric is the median of {@code runs} runs. No retries and a long timeout: we measure raw latency,
  * a retry or a 100 ms timeout would hide exactly the slow queries we are looking for.
  * <p>
  * Output: results/&lt;stage&gt;.csv (every run plus the median), then results/results.md is regenerated
@@ -40,6 +41,7 @@ public class Bench {
     static final long POSTS = Long.parseLong(System.getProperty("bench.posts", "1000000"));
     static final int CLIENTS = Integer.parseInt(System.getProperty("bench.clients", "16"));
     static final int RUNS = Integer.parseInt(System.getProperty("bench.runs", "3"));
+    static final int APP_WARMUP_SECONDS = Integer.parseInt(System.getProperty("bench.appWarmup", "30"));
     static final int WARMUP_SECONDS = Integer.parseInt(System.getProperty("bench.warmup", "5"));
     static final int MEASURE_SECONDS = Integer.parseInt(System.getProperty("bench.duration", "20"));
     static final Duration TIMEOUT = Duration.ofSeconds(30);
@@ -78,6 +80,10 @@ public class Bench {
                 STAGE, DESCRIPTION, URL, POSTS, CLIENTS, RUNS, WARMUP_SECONDS, MEASURE_SECONDS, TIMEOUT.toSeconds());
         var bench = new Bench();
         bench.checkServer();
+        if (APP_WARMUP_SECONDS > 0) {
+            System.out.println("warm-up of the server: " + APP_WARMUP_SECONDS + " s of the mixed load, not measured");
+            bench.load(bench.newClients(), Scenario.mixed, APP_WARMUP_SECONDS, new ArrayList<>(), new AtomicLong());
+        }
         List<List<Measurement>> runs = new ArrayList<>();
         for (int run = 1; run <= RUNS; run++) {
             System.out.println("run " + run + " of " + RUNS);
@@ -112,19 +118,29 @@ public class Bench {
         }
     }
 
-    Measurement measure(Scenario scenario) throws Exception {
-        List<BlogClient> clients = new ArrayList<>();
-        List<ClientState> states = new ArrayList<>();
+    /**
+     * Every client has its own paging state; all of them share one HTTP/2 connection, like in SIS #2.
+     */
+    record Client(BlogClient api, ClientState state) {
+    }
+
+    List<Client> newClients() {
+        List<Client> clients = new ArrayList<>();
         for (int i = 0; i < CLIENTS; i++) {
-            clients.add(new RestBlogClient(URL, httpClient, new RetryExecutor(1), TIMEOUT, TIMEOUT));
-            states.add(new ClientState());
+            clients.add(new Client(new RestBlogClient(URL, httpClient, new RetryExecutor(1), TIMEOUT, TIMEOUT),
+                    new ClientState()));
         }
-        load(clients, states, scenario, WARMUP_SECONDS, new ArrayList<>(), new AtomicLong());
+        return clients;
+    }
+
+    Measurement measure(Scenario scenario) throws Exception {
+        var clients = newClients();
+        load(clients, scenario, WARMUP_SECONDS, new ArrayList<>(), new AtomicLong());
 
         List<Long> latencies = Collections.synchronizedList(new ArrayList<>());
         var errors = new AtomicLong();
         long started = System.nanoTime();
-        load(clients, states, scenario, MEASURE_SECONDS, latencies, errors);
+        load(clients, scenario, MEASURE_SECONDS, latencies, errors);
         double seconds = (System.nanoTime() - started) / 1e9;
 
         long[] sorted = latencies.stream().mapToLong(Long::longValue).sorted().toArray();
@@ -140,15 +156,13 @@ public class Bench {
      * Every client sends requests until the end of the phase; a request that is still running then finishes
      * and is counted (its latency is real).
      */
-    private void load(List<BlogClient> clients, List<ClientState> states, Scenario scenario, int seconds,
+    private void load(List<Client> clients, Scenario scenario, int seconds,
                       List<Long> latencies, AtomicLong errors) throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(clients.size());
         var start = new CountDownLatch(1);
         var done = new CountDownLatch(clients.size());
         long[] end = new long[1];
-        for (int c = 0; c < clients.size(); c++) {
-            var client = clients.get(c);
-            var state = states.get(c);
+        for (var client : clients) {
             executor.execute(() -> {
                 try {
                     start.await();
@@ -156,7 +170,7 @@ public class Bench {
                     while (System.nanoTime() < end[0]) {
                         long t0 = System.nanoTime();
                         try {
-                            call(client, state, scenario);
+                            call(client.api(), client.state(), scenario);
                         } catch (BlogClientException e) {
                             errors.incrementAndGet();
                         }
@@ -200,6 +214,7 @@ public class Bench {
                 state.commentsCursor = page.getNextCursor();
                 state.commentsPagesLeft = state.commentsCursor == null ? 0 : state.commentsPagesLeft - 1;
             }
+            // a new user almost every time: a new like is an INSERT + UPDATE, a repeated one only the INSERT attempt
             case likePost -> client.likePost("bench-" + random.nextInt(1_000_000), uniformPost());
             case createComment -> client.createComment("bench-" + random.nextInt(1_000_000),
                     UUID.randomUUID().toString(), uniformPost(), "Benchmark comment: thanks for the post!");
@@ -270,7 +285,7 @@ public class Bench {
     }
 
     static final String CSV_HEADER = "stage,description,run,scenario,clients,requests,errors,rps,p50_ms,p95_ms,p99_ms,max_ms,"
-            + "posts,warmup_s,duration_s";
+            + "posts,warmup_s,duration_s,app_warmup_s";
 
     private static String renderCsv(List<List<Measurement>> runs) throws IOException {
         var sb = new StringBuilder(CSV_HEADER).append('\n');
@@ -283,9 +298,9 @@ public class Bench {
 
     private static void appendRows(StringBuilder sb, String run, List<Measurement> measurements) {
         for (var m : measurements) {
-            sb.append(String.format(Locale.ROOT, "%s,%s,%s,%s,%d,%d,%d,%.1f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d%n",
+            sb.append(String.format(Locale.ROOT, "%s,%s,%s,%s,%d,%d,%d,%.1f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d%n",
                     STAGE, DESCRIPTION.replace(',', ';'), run, m.scenario(), CLIENTS, m.requests(), m.errors(), m.rps(),
-                    m.p50(), m.p95(), m.p99(), m.max(), POSTS, WARMUP_SECONDS, MEASURE_SECONDS));
+                    m.p50(), m.p95(), m.p99(), m.max(), POSTS, WARMUP_SECONDS, MEASURE_SECONDS, APP_WARMUP_SECONDS));
         }
     }
 }

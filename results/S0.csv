@@ -1,0 +1,25 @@
+stage,description,run,scenario,clients,requests,errors,rps,p50_ms,p95_ms,p99_ms,max_ms,posts,warmup_s,duration_s,app_warmup_s
+S0,baseline: primary keys only; a new connection per transaction,1,getPost,16,5201,0,259.4,60.588,99.790,126.113,277.427,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,1,listPosts,16,267,0,13.0,1227.997,1617.929,1707.103,1758.940,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,1,listComments,16,166,0,7.9,2099.127,3281.613,3521.514,3585.421,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,1,likePost,16,4633,0,231.2,67.780,112.412,133.630,182.028,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,1,createComment,16,4269,0,212.9,75.728,115.464,132.802,159.983,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,1,mixed,16,254,0,12.0,1147.393,3714.783,4448.442,4876.682,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,2,getPost,16,5572,0,278.1,57.450,90.559,111.374,309.208,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,2,listPosts,16,237,0,11.4,1473.391,1944.276,2030.467,2073.594,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,2,listComments,16,145,0,6.9,2268.832,3872.989,4448.242,4463.478,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,2,likePost,16,4832,0,241.0,65.723,104.188,121.121,146.872,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,2,createComment,16,4417,0,220.3,72.612,109.099,129.344,196.677,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,2,mixed,16,293,0,14.0,1037.124,3391.631,4211.048,4425.367,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,3,getPost,16,5298,0,264.0,60.131,95.925,121.968,158.630,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,3,listPosts,16,230,0,11.0,1530.909,1954.149,2066.644,2101.707,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,3,listComments,16,134,0,6.3,2424.421,4039.152,4232.206,4456.306,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,3,likePost,16,4607,0,229.9,68.793,109.169,130.405,163.819,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,3,createComment,16,4288,0,213.9,74.384,114.351,132.064,168.794,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,3,mixed,16,272,0,13.2,1180.919,3303.503,4067.138,5353.175,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,median,getPost,16,5298,0,264.0,60.131,95.925,121.968,277.427,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,median,listPosts,16,237,0,11.4,1473.391,1944.276,2030.467,2073.594,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,median,listComments,16,145,0,6.9,2268.832,3872.989,4232.206,4456.306,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,median,likePost,16,4633,0,231.2,67.780,109.169,130.405,163.819,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,median,createComment,16,4288,0,213.9,74.384,114.351,132.064,168.794,1000000,5,20,30
+S0,baseline: primary keys only; a new connection per transaction,median,mixed,16,272,0,13.2,1147.393,3391.631,4211.048,4876.682,1000000,5,20,30

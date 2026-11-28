@@ -1,0 +1,9 @@
+pgbench, SELECT 1, 10 s per line (2026-11-28 15:30)
+container  1 clients  reused connections     latency average = 0.061 ms tps = 16516.427716 
+container 16 clients  reused connections     latency average = 0.096 ms tps = 166964.095770 
+container  1 clients  new connection per tx  latency average = 4.793 ms tps = 208.635469 
+container 16 clients  new connection per tx  latency average = 33.164 ms tps = 482.457166 
+host       1 clients  reused connections     latency average = 0.330 ms tps = 3032.987568 
+host      16 clients  reused connections     latency average = 0.692 ms tps = 23107.315273 
+host       1 clients  new connection per tx  latency average = 11.057 ms tps = 90.437996 
+host      16 clients  new connection per tx  latency average = 58.935 ms tps = 271.484141 

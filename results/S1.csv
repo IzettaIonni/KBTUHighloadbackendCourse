@@ -1,0 +1,25 @@
+stage,description,run,scenario,clients,requests,errors,rps,p50_ms,p95_ms,p99_ms,max_ms,posts,warmup_s,duration_s,app_warmup_s
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),1,getPost,16,5346,0,266.8,60.278,94.282,113.310,156.195,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),1,listPosts,16,5131,0,255.9,62.779,95.758,111.968,143.189,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),1,listComments,16,4654,0,232.1,70.141,104.428,119.438,147.233,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),1,likePost,16,4717,0,235.3,67.998,105.123,118.681,136.058,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),1,createComment,16,3946,0,196.7,80.884,126.211,155.198,284.420,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),1,mixed,16,5010,0,249.8,63.361,101.490,120.984,169.762,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),2,getPost,16,5207,0,259.7,60.698,96.430,124.772,313.896,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),2,listPosts,16,5068,0,252.6,63.342,95.955,113.514,175.655,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),2,listComments,16,4656,0,232.2,68.320,108.333,132.749,190.481,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),2,likePost,16,4635,0,231.2,69.027,108.052,123.947,247.843,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),2,createComment,16,4221,0,210.5,75.638,115.626,134.652,172.855,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),2,mixed,16,5016,0,250.2,63.471,100.262,118.603,171.082,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),3,getPost,16,5135,0,256.2,60.448,94.937,133.133,589.734,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),3,listPosts,16,5043,0,251.7,64.024,97.367,112.516,150.513,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),3,listComments,16,4513,0,224.9,71.349,109.677,124.506,187.779,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),3,likePost,16,4548,0,226.8,69.559,112.460,136.714,246.466,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),3,createComment,16,4120,0,205.4,77.279,120.937,138.047,165.359,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),3,mixed,16,5042,0,251.5,63.649,98.922,114.202,152.522,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),median,getPost,16,5207,0,259.7,60.448,94.937,124.772,313.896,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),median,listPosts,16,5068,0,252.6,63.342,95.955,112.516,150.513,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),median,listComments,16,4654,0,232.1,70.141,108.333,124.506,187.779,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),median,likePost,16,4635,0,231.2,69.027,108.052,123.947,246.466,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),median,createComment,16,4120,0,205.4,77.279,120.937,138.047,172.855,1000000,5,20,30
+S1,+ indexes posts (created_at DESC; id DESC) and comments (post_id; created_at; id),median,mixed,16,5016,0,250.2,63.471,100.262,118.603,169.762,1000000,5,20,30

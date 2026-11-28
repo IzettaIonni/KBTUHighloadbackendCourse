@@ -1,0 +1,25 @@
+stage,description,run,scenario,clients,requests,errors,rps,p50_ms,p95_ms,p99_ms,max_ms,posts,warmup_s,duration_s,app_warmup_s
+S4,+ read-only transactions on the streaming replica,1,getPost,16,92180,0,4608.2,3.141,5.924,9.153,42.930,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,1,listPosts,16,84968,0,4247.7,3.422,6.124,9.846,97.425,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,1,listComments,16,33946,0,1696.7,8.231,17.960,26.495,60.287,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,1,likePost,16,27684,0,1383.7,10.224,21.295,32.263,88.302,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,1,createComment,16,13436,0,671.2,19.661,49.923,87.277,197.671,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,1,mixed,16,27176,0,1356.9,7.543,29.273,75.832,450.894,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,2,getPost,16,80356,0,4016.7,3.319,7.420,13.219,186.546,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,2,listPosts,16,87035,0,4350.4,3.426,5.725,8.728,41.711,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,2,listComments,16,30387,0,1518.6,8.835,22.323,33.445,88.144,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,2,likePost,16,26567,0,1327.8,10.129,23.228,37.364,325.485,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,2,createComment,16,12773,0,638.1,20.455,51.995,101.762,262.974,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,2,mixed,16,28986,0,1445.6,6.707,27.684,90.355,570.733,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,3,getPost,16,13875,0,692.0,11.024,82.264,195.384,1620.791,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,3,listPosts,16,48504,0,2423.1,5.274,14.021,21.444,488.883,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,3,listComments,16,13835,0,690.7,18.446,54.498,80.789,161.914,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,3,likePost,16,15820,0,790.6,15.691,49.695,81.509,166.687,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,3,createComment,16,8864,0,441.4,30.534,75.214,114.851,419.627,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,3,mixed,16,14245,0,711.1,14.846,61.995,124.053,889.942,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,median,getPost,16,80356,0,4016.7,3.319,7.420,13.219,186.546,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,median,listPosts,16,84968,0,4247.7,3.426,6.124,9.846,97.425,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,median,listComments,16,30387,0,1518.6,8.835,22.323,33.445,88.144,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,median,likePost,16,26567,0,1327.8,10.224,23.228,37.364,166.687,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,median,createComment,16,12773,0,638.1,20.455,51.995,101.762,262.974,1000000,5,20,30
+S4,+ read-only transactions on the streaming replica,median,mixed,16,27176,0,1356.9,7.543,29.273,90.355,570.733,1000000,5,20,30

@@ -1,0 +1,26 @@
+S0: baseline: primary keys only, a new connection per transaction
+
+primary, during the benchmark incl. warm-ups (S4: incl. the lag sampler, one connection per second):
+  connections opened: 55993
+  transactions committed: 171157, rolled back: 0
+
+primary, top statements by total execution time (pg_stat_statements):
+ calls | total_ms  | mean_ms  | max_ms | rows  | blks_hit | blks_read | read_ms  |                                                     query                                                      
+-------+-----------+----------+--------+-------+----------+-----------+----------+----------------------------------------------------------------------------------------------------------------
+  1113 | 1467157.4 | 1318.201 | 2517.0 | 23373 | 45681060 |   9340593 |  62143.3 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE (created_at, id) < ($1, $2)
+   717 | 1357815.1 | 1893.745 | 3784.4 |  7419 | 15953938 |  35347613 | 234063.3 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 ORDER BY created_at, id LIMIT
+   261 |  717913.1 | 2750.625 | 5120.8 |  4686 |  5916528 |  12749781 |  84788.3 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 AND (created_at, id) > ($2, $
+   316 |  403145.2 | 1275.776 | 2981.6 |  6636 | 12373781 |   3253283 |  21998.3 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts ORDER BY created_at DESC, id DESC
+ 54563 |   52282.3 |    0.958 |  154.9 | 54563 |   186522 |     32456 |   4564.4 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+ 17534 |   40885.9 |    2.332 |   29.8 | 17534 |  1087402 |     12301 |   6103.9 | INSERT INTO likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+ 16111 |   37610.3 |    2.334 |   30.7 | 16111 |   811913 |      1024 |    166.0 | INSERT INTO idempotency_keys (user_id, key, request_hash, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO N
+ 16111 |   22149.6 |    1.375 |   26.6 | 16111 |   879698 |        20 |      1.3 | INSERT INTO comments (post_id, author_id, text, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+ 17534 |    3803.6 |    0.217 |   42.4 | 17534 |   223433 |      6570 |    446.2 | UPDATE posts SET like_count = like_count + $2 WHERE id = $1 RETURNING id, author_id, text, created_at, like_co
+ 16111 |    3108.8 |    0.193 |   22.1 | 16111 |   194026 |      3401 |    298.8 | UPDATE posts SET comment_count = comment_count + $2 WHERE id = $1 RETURNING id, author_id, text, created_at, l
+ 16111 |    2267.2 |    0.141 |   29.1 | 16111 |    87609 |       184 |     10.3 | UPDATE idempotency_keys SET response = $1::jsonb WHERE user_id = $2 AND key = $3
+ 55992 |     951.1 |    0.017 |    8.2 |     0 |        0 |         0 |      0.0 | SET application_name = 'PostgreSQL JDBC Driver'
+ 22347 |     174.7 |    0.008 |   20.3 |     0 |        0 |         0 |      0.0 | BEGIN READ ONLY
+ 55992 |      63.0 |    0.001 |    7.5 |     0 |        0 |         0 |      0.0 | COMMIT
+ 33645 |      17.1 |    0.001 |    0.7 |     0 |        0 |         0 |      0.0 | BEGIN
+(15 rows)
+

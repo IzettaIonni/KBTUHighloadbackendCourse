@@ -1,0 +1,25 @@
+stage,description,run,scenario,clients,requests,errors,rps,p50_ms,p95_ms,p99_ms,max_ms,posts,warmup_s,duration_s,app_warmup_s
+S2,+ HikariCP connection pool; 10 connections,1,getPost,16,108864,0,5441.3,2.774,4.426,6.370,19.026,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,1,listPosts,16,95250,0,4761.2,3.236,4.816,6.518,30.698,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,1,listComments,16,50689,0,2533.1,5.656,11.181,15.493,38.736,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,1,likePost,16,45749,0,2286.7,6.580,10.746,15.496,82.171,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,1,createComment,16,32531,0,1625.9,9.402,14.893,19.733,45.037,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,1,mixed,16,57644,0,2878.3,4.590,10.569,17.195,179.198,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,2,getPost,16,97015,0,4849.9,2.920,5.671,10.076,130.286,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,2,listPosts,16,93454,0,4671.4,3.280,5.014,6.668,25.099,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,2,listComments,16,48517,0,2425.0,5.884,11.832,15.736,48.165,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,2,likePost,16,42957,0,2147.2,6.895,11.901,17.332,179.939,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,2,createComment,16,30334,0,1516.1,9.833,16.994,22.450,44.155,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,2,mixed,16,64190,0,3208.3,4.204,9.046,14.339,192.652,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,3,getPost,16,106981,0,5347.8,2.800,4.651,6.869,28.581,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,3,listPosts,16,95046,0,4751.3,3.246,4.818,6.424,26.595,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,3,listComments,16,60500,0,3023.9,4.918,8.551,11.682,34.066,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,3,likePost,16,46439,0,2321.4,6.317,9.967,14.171,275.424,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,3,createComment,16,27073,0,1353.2,10.413,20.569,34.533,257.922,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,3,mixed,16,55524,0,2775.3,4.813,11.280,17.327,206.176,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,median,getPost,16,106981,0,5347.8,2.800,4.651,6.869,28.581,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,median,listPosts,16,95046,0,4751.3,3.246,4.818,6.518,26.595,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,median,listComments,16,50689,0,2533.1,5.656,11.181,15.493,38.736,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,median,likePost,16,45749,0,2286.7,6.580,10.746,15.496,179.939,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,median,createComment,16,30334,0,1516.1,9.833,16.994,22.450,45.037,1000000,5,20,30
+S2,+ HikariCP connection pool; 10 connections,median,mixed,16,57644,0,2878.3,4.590,10.569,17.195,192.652,1000000,5,20,30

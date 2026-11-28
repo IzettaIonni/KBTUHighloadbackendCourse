@@ -18,14 +18,15 @@ import java.util.stream.Stream;
 public class BenchReport {
 
     record Row(String stage, String description, String scenario, int clients, long requests, long errors,
-               double rps, double p50, double p95, double p99, double max, long posts, int warmup, int duration) {
+               double rps, double p50, double p95, double p99, double max, long posts, int warmup, int duration,
+               int appWarmup) {
 
         static Row parse(String line) {
             var f = line.split(",", -1);
             return new Row(f[0], f[1].replace(';', ','), f[3], Integer.parseInt(f[4]), Long.parseLong(f[5]),
                     Long.parseLong(f[6]), Double.parseDouble(f[7]), Double.parseDouble(f[8]),
                     Double.parseDouble(f[9]), Double.parseDouble(f[10]), Double.parseDouble(f[11]),
-                    Long.parseLong(f[12]), Integer.parseInt(f[13]), Integer.parseInt(f[14]));
+                    Long.parseLong(f[12]), Integer.parseInt(f[13]), Integer.parseInt(f[14]), Integer.parseInt(f[15]));
         }
     }
 
@@ -69,7 +70,8 @@ public class BenchReport {
                         + " benchmark clients in a third JVM. localhost, REST over HTTP/2 cleartext (h2c).\n")
                 .append("- Data: ").append(first.posts()).append(" posts (db/load.sql), comments and likes skewed to popular posts.\n")
                 .append("- Closed model: ").append(first.clients()).append(" clients, each waits for the response before the next request."
-                        + " Per scenario ").append(first.warmup()).append(" s warm-up (thrown away), then ")
+                        + " The server is restarted for every stage and first gets ").append(first.appWarmup())
+                .append(" s of the mixed load (not measured). Then per scenario ").append(first.warmup()).append(" s warm-up (thrown away), then ")
                 .append(first.duration()).append(" s measured. Every number is the median of the runs in results/S*.csv.\n")
                 .append("- No retries, 30 s timeout: every slow query is counted with its real latency.\n")
                 .append("- mixed: 40% getPost, 30% listPosts, 25% listComments, 3% likePost, 2% createComment.\n\n");

@@ -66,7 +66,8 @@ jar=$(ls target/blogplatform-*.jar | grep -v plain | head -1)
 mkdir -p "$RESULTS/logs"
 app_log="$RESULTS/logs/${stage}_app.log"
 # shellcheck disable=SC2086 # app_args is a list of arguments
-java -jar "$jar" --spring.profiles.active=pg $app_args > "$app_log" 2>&1 &
+# fixed heap: the same memory in every stage, and the 8 GB laptop keeps room for Docker and the benchmark JVM
+java -Xms512m -Xmx512m -jar "$jar" --spring.profiles.active=pg $app_args > "$app_log" 2>&1 &
 app_pid=$!
 lag_pid=
 cleanup() {
@@ -104,7 +105,7 @@ if [ "$want_replicas" = 1 ]; then
     lag_pid=$!
 fi
 
-./mvnw -q exec:java -Dexec.mainClass=kz.insar.blogplatform.bench.Bench \
+MAVEN_OPTS="-Xmx512m" ./mvnw -q exec:java -Dexec.mainClass=kz.insar.blogplatform.bench.Bench \
     -Dbench.stage="$stage" -Dbench.description="$description" -Dbench.posts="$posts" ${BENCH_OPTS:-}
 
 # 5. what the database saw during the benchmark

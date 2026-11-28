@@ -11,6 +11,10 @@
 
 BEGIN;
 
+-- Writes to comments wait until COMMIT (reads go on until DROP TABLE): without the lock a comment inserted
+-- during the copy would stay in the old table and be dropped with it. With 5M rows the copy takes about a minute.
+LOCK TABLE comments IN EXCLUSIVE MODE;
+
 CREATE TABLE comments_new (
     id         BIGINT      NOT NULL DEFAULT nextval('comments_id_seq'),   -- keeps the old id sequence
     post_id    BIGINT      NOT NULL REFERENCES posts (id),
