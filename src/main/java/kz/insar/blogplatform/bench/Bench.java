@@ -47,6 +47,15 @@ public class Bench {
     static final Duration TIMEOUT = Duration.ofSeconds(30);
     static final int PAGE_SIZE = 20;
     static final Path RESULTS_DIR = Path.of("results");
+    /**
+     * SIS #4: which posts are read and written. uniform (SIS #3): every post equally often, a cache hardly ever hits.
+     * skewed: popular posts more often, the same random()^3 skew db/load.sql gives the comments, like on a real blog.
+     */
+    static final String DISTRIBUTION = System.getProperty("bench.distribution", "uniform");
+    /**
+     * SIS #3 talks h2c to the app directly; through the ingress of SIS #4 the connection is HTTP/1.1.
+     */
+    static final boolean REQUIRE_HTTP2 = Boolean.parseBoolean(System.getProperty("bench.requireHttp2", "true"));
 
     /**
      * One scenario per operation, so every stage can be explained per query; "mixed" is the SIS #1 workload
@@ -76,8 +85,9 @@ public class Bench {
             .build();
 
     public static void main(String[] args) throws Exception {
-        System.out.printf("stage %s (%s): %s, %d posts, %d clients, %d runs x (%d s warm-up + %d s), timeout %d s%n",
-                STAGE, DESCRIPTION, URL, POSTS, CLIENTS, RUNS, WARMUP_SECONDS, MEASURE_SECONDS, TIMEOUT.toSeconds());
+        System.out.printf("stage %s (%s): %s, %d posts (%s), %d clients, %d runs x (%d s warm-up + %d s), timeout %d s%n",
+                STAGE, DESCRIPTION, URL, POSTS, DISTRIBUTION, CLIENTS, RUNS, WARMUP_SECONDS, MEASURE_SECONDS,
+                TIMEOUT.toSeconds());
         var bench = new Bench();
         bench.checkServer();
         if (APP_WARMUP_SECONDS > 0) {
@@ -113,7 +123,7 @@ public class Bench {
             throw new IllegalStateException("GET /posts/" + POSTS + " returned " + response.statusCode()
                     + ": is the data loaded and bench.posts right?");
         }
-        if (response.version() != HttpClient.Version.HTTP_2) {
+        if (REQUIRE_HTTP2 && response.version() != HttpClient.Version.HTTP_2) {
             throw new IllegalStateException("server answered with " + response.version() + ", expected HTTP_2");
         }
     }
@@ -194,7 +204,7 @@ public class Bench {
         var operation = scenario == Scenario.mixed ? pickMixed() : scenario;
         var random = ThreadLocalRandom.current();
         switch (operation) {
-            case getPost -> client.getPost(uniformPost());
+            case getPost -> client.getPost(targetPost());
             case listPosts -> {
                 if (state.feedPagesLeft == 0) {
                     state.feedCursor = null;
@@ -215,9 +225,9 @@ public class Bench {
                 state.commentsPagesLeft = state.commentsCursor == null ? 0 : state.commentsPagesLeft - 1;
             }
             // a new user almost every time: a new like is an INSERT + UPDATE, a repeated one only the INSERT attempt
-            case likePost -> client.likePost("bench-" + random.nextInt(1_000_000), uniformPost());
+            case likePost -> client.likePost("bench-" + random.nextInt(1_000_000), targetPost());
             case createComment -> client.createComment("bench-" + random.nextInt(1_000_000),
-                    UUID.randomUUID().toString(), uniformPost(), "Benchmark comment: thanks for the post!");
+                    UUID.randomUUID().toString(), targetPost(), "Benchmark comment: thanks for the post!");
             case mixed -> throw new IllegalStateException();
         }
     }
@@ -240,6 +250,13 @@ public class Bench {
     }
 
     /**
+     * The post of getPost / likePost / createComment, by {@link #DISTRIBUTION}.
+     */
+    private static long targetPost() {
+        return DISTRIBUTION.equals("skewed") ? popularPost() : uniformPost();
+    }
+
+    /**
      * Ids of db/load.sql are 1..posts.
      */
     private static long uniformPost() {
@@ -249,7 +266,7 @@ public class Bench {
     /**
      * Same skew as the comments in db/load.sql: people read the comments of popular posts more often.
      */
-    private static long popularPost() {
+    static long popularPost() {
         double r = ThreadLocalRandom.current().nextDouble();
         return 1 + (long) Math.floor(POSTS * r * r * r);
     }

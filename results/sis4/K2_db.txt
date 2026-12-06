@@ -1,0 +1,21 @@
+K2, Postgres during the ramp (pg_stat_statements, top 15 by total time):
+ calls  | total_ms | mean_ms | max_ms |  rows  |                                                     query                                                      
+--------+----------+---------+--------+--------+----------------------------------------------------------------------------------------------------------------
+  22903 | 353779.4 |  15.447 |  426.7 | 228381 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 ORDER BY created_at, id LIMIT
+  95571 | 187934.0 |   1.966 |  247.7 |  95571 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+  10881 | 158545.2 |  14.571 |  345.1 | 203592 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 AND (created_at, id) > ($2, $
+   2984 |  16149.5 |   5.412 |  173.0 |   3692 | INSERT INTO likes (post_id, user_id) SELECT * FROM unnest($1::bigint[], $2::text[]) ON CONFLICT DO NOTHING RET
+   3119 |  12644.1 |   4.054 |  286.7 |   3119 | INSERT INTO comments (post_id, author_id, text, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+   1359 |   6533.9 |   4.808 |  225.2 |    867 | INSERT INTO likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+   1783 |   5415.0 |   3.037 |  136.7 |  37443 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE (created_at, id) < ($1, $2)
+ 127224 |   4192.7 |   0.033 |   46.6 |      0 | BEGIN READ ONLY
+   3120 |   4090.6 |   1.311 |  164.6 |   3120 | INSERT INTO idempotency_keys (user_id, key, request_hash, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO N
+   2378 |   2708.8 |   1.139 |   44.4 |   3117 | UPDATE posts p SET comment_count = p.comment_count + d.n FROM unnest($1::bigint[], $2::bigint[]) AS d(id, n) W
+   2378 |   2504.2 |   1.053 |   90.8 |   3117 | INSERT INTO processed_events (event_id) SELECT unnest($1::text[])::uuid ON CONFLICT DO NOTHING RETURNING event
+   2905 |   1825.8 |   0.629 |   60.2 |   3692 | UPDATE posts p SET like_count = p.like_count + d.n FROM unnest($1::bigint[], $2::bigint[]) AS d(id, n) WHERE p
+   3118 |   1347.7 |   0.432 |   34.0 |   3118 | INSERT INTO outbox (topic, key, payload) VALUES ($1, $2, $3::jsonb)
+   3117 |   1039.8 |   0.334 |   50.0 |   3117 | UPDATE idempotency_keys SET response = $1::jsonb WHERE user_id = $2 AND key = $3
+   5575 |    990.1 |   0.178 |   34.4 |   3141 | SELECT id, topic, key, payload::text AS payload FROM outbox ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED
+(15 rows)
+
+outbox backlog now: 0

@@ -1,0 +1,121 @@
+# A minimal Prometheus for the bottleneck analysis (http://localhost:9090 through the kind port mapping):
+#  - job "pods": /actuator/prometheus of every annotated pod (latency histograms, Hikari pool, cache hit ratio,
+#    Kafka consumer lag, circuit breakers, JVM);
+#  - job "cadvisor": CPU usage and CFS throttling of every container, read from the kubelet through the API server.
+# No Grafana: the queries the report uses are in scripts/k8s-metrics.sh.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: blog
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: blog-prometheus
+rules:
+  - apiGroups: [ "" ]
+    resources: [ nodes, nodes/proxy, nodes/metrics, pods, endpoints, services ]
+    verbs: [ get, list, watch ]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: blog-prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: blog-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: blog
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: blog
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+    scrape_configs:
+      - job_name: pods
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: { names: [ blog ] }
+        relabel_configs:
+          - source_labels: [ __meta_kubernetes_pod_annotation_prometheus_io_scrape ]
+            action: keep
+            regex: "true"
+          - source_labels: [ __meta_kubernetes_pod_annotation_prometheus_io_path ]
+            target_label: __metrics_path__
+          - source_labels: [ __meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port ]
+            regex: (.+);(.+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [ __meta_kubernetes_pod_name ]
+            target_label: pod
+          - source_labels: [ __meta_kubernetes_pod_label_app ]
+            target_label: app
+      - job_name: cadvisor
+        scheme: https
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [ __meta_kubernetes_node_name ]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
+        metric_relabel_configs:
+          - source_labels: [ namespace ]
+            action: keep
+            regex: blog
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: blog
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: prometheus }
+  template:
+    metadata:
+      labels: { app: prometheus }
+    spec:
+      serviceAccountName: prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.16.0
+          args: [ "--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d" ]
+          ports:
+            - containerPort: 9090
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus }
+      volumes:
+        - name: config
+          configMap: { name: prometheus-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: blog
+spec:
+  type: NodePort
+  selector: { app: prometheus }
+  ports:
+    - port: 9090
+      nodePort: 30090

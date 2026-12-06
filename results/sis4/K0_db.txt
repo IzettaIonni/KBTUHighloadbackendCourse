@@ -1,0 +1,20 @@
+K0, Postgres during the ramp (pg_stat_statements, top 15 by total time):
+ calls  | total_ms | mean_ms | max_ms |  rows   |                                                     query                                                      
+--------+----------+---------+--------+---------+----------------------------------------------------------------------------------------------------------------
+  53387 | 712902.4 |  13.353 |  321.5 |  540955 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 ORDER BY created_at, id LIMIT
+ 249655 | 342283.7 |   1.371 |  244.6 |  249655 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+  35443 | 303821.9 |   8.572 |  351.7 |  670991 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 AND (created_at, id) > ($2, $
+  10575 |  36022.8 |   3.406 |  164.3 |   10575 | INSERT INTO likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+   7283 |  23683.1 |   3.252 |  126.1 |    7283 | INSERT INTO comments (post_id, author_id, text, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+  64275 |  19185.8 |   0.298 |  136.5 | 1349775 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE (created_at, id) < ($1, $2)
+  10575 |   9851.4 |   0.932 |  105.3 |   10575 | UPDATE posts SET like_count = like_count + 1 WHERE id = $1 RETURNING id, author_id, text, created_at, like_cou
+  43040 |   9378.6 |   0.218 |   55.3 |  903840 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts ORDER BY created_at DESC, id DESC
+   7283 |   7139.0 |   0.980 |   66.0 |    7283 | UPDATE posts SET comment_count = comment_count + $2 WHERE id = $1 RETURNING id, author_id, text, created_at, l
+ 339112 |   5962.5 |   0.018 |   51.6 |       0 | BEGIN READ ONLY
+   7283 |   4412.3 |   0.606 |   92.3 |    7283 | INSERT INTO idempotency_keys (user_id, key, request_hash, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO N
+   7283 |   1769.2 |   0.243 |   68.5 |    7283 | UPDATE idempotency_keys SET response = $1::jsonb WHERE user_id = $2 AND key = $3
+  17858 |     27.5 |   0.002 |    9.6 |       0 | BEGIN
+      1 |      0.4 |   0.354 |    0.4 |       1 | SELECT coalesce(max(id), $1) FROM posts
+(14 rows)
+
+outbox backlog now: 0

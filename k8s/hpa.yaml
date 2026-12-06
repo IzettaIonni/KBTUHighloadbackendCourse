@@ -1,0 +1,30 @@
+# Horizontal pod autoscaling of the API (stages K3, K4; scripts/k8s-stage.sh applies it).
+# Every 15 s: desired = ceil(current * average CPU utilization / 60%), between 2 and 3 pods (3: what the 6-CPU / 4 GB Docker VM of an 8 GB laptop holds).
+# Scale-up reacts at once (it can double the pods every 15 s); scale-down waits for 2 minutes of lower load,
+# so a short dip does not remove pods that are needed again a moment later (flapping).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: blog-api
+  namespace: blog
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: blog-api
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 60 }
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 15 }
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 30 }

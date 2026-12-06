@@ -1,0 +1,3 @@
+1796521833 kafka down
+1796521893 kafka up
+node swapped pages during the run: 215

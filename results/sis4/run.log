@@ -1,0 +1,297 @@
+### 06:00:06 scripts/k8s-stage.sh K0
+== K0: K0: the configuration kept from SIS #3 (indexes + HikariCP pool), now in Kubernetes behind the ingress,
+configmap/blog-config unchanged
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+NAME                         READY   STATUS        RESTARTS        AGE
+blog-api-5cbd795bdf-q4qkl    1/1     Terminating   4 (5m17s ago)   6m10s
+blog-api-7fb9958b4d-6rwpx    1/1     Running       0               7s
+blog-api-7fb9958b4d-jntft    1/1     Running       0               13s
+kafka-0                      1/1     Running       0               6m10s
+postgres-0                   1/1     Running       0               6m9s
+prometheus-84db557f4-58hv6   1/1     Running       0               6m10s
+redis-688547f57f-8jzpr       1/1     Running       0               6m10s
+ramp K0: http://blog-control-plane, steps [250, 500, 1000, 1500, 2000, 2500, 3000] req/s x 60 s, window 5 s, HTTP/1.1, max in flight 1000
+  step   250 req/s: last window ok    250/s p95      8.4 ms p99     18.2 ms, in flight 0
+  step   500 req/s: last window ok    500/s p95     10.0 ms p99     18.8 ms, in flight 1
+  step  1000 req/s: last window ok   1000/s p95     40.9 ms p99     73.9 ms, in flight 1
+  step  1500 req/s: last window ok   1019/s p95   1638.1 ms p99   2009.1 ms, in flight 921
+  step  2000 req/s: last window ok    640/s p95   1829.4 ms p99   2401.4 ms, in flight 1000
+  step  2500 req/s: last window ok    747/s p95   2204.6 ms p99   2783.0 ms, in flight 960
+  step  3000 req/s: last window ok    820/s p95   1881.5 ms p99   2477.4 ms, in flight 998
+written to /results/K0_ramp.csv
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K0_metrics
+== K0 done: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K0_ramp.csv, K0_pods.csv, K0_db.txt, K0_metrics/
+### 06:08:30 scripts/k8s-stage.sh K1
+== K1: K1: + cache-aside, Redis shared by the pods + Caffeine (1 s) in every pod; reads of hot posts and pages stop
+configmap/blog-config configured
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+Waiting for deployment "blog-api" rollout to finish: 0 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+NAME                         READY   STATUS        RESTARTS   AGE
+blog-api-7fb9958b4d-6rwpx    1/1     Terminating   0          8m31s
+blog-api-96bd6c85-jrr88      1/1     Running       0          7s
+blog-api-96bd6c85-k2ptq      1/1     Running       0          14s
+kafka-0                      1/1     Running       0          14m
+postgres-0                   1/1     Running       0          14m
+prometheus-84db557f4-58hv6   1/1     Running       0          14m
+redis-688547f57f-8jzpr       1/1     Running       0          14m
+ramp K1: http://blog-control-plane, steps [250, 500, 1000, 1500, 2000, 2500, 3000] req/s x 60 s, window 5 s, HTTP/1.1, max in flight 1000
+  step   250 req/s: last window ok    250/s p95     11.2 ms p99     28.4 ms, in flight 0
+  step   500 req/s: last window ok    500/s p95     12.5 ms p99     26.5 ms, in flight 9
+  step  1000 req/s: last window ok    640/s p95   3332.5 ms p99   3942.9 ms, in flight 600
+  step  1500 req/s: last window ok    635/s p95   2518.4 ms p99   3058.7 ms, in flight 980
+  step  2000 req/s: last window ok    354/s p95   2836.0 ms p99   3371.2 ms, in flight 999
+  step  2500 req/s: last window ok    582/s p95   2996.3 ms p99   3453.8 ms, in flight 1000
+  step  3000 req/s: last window ok    548/s p95   2357.2 ms p99   2971.2 ms, in flight 999
+written to /results/K1_ramp.csv
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K1_metrics
+== K1 done: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K1_ramp.csv, K1_pods.csv, K1_db.txt, K1_metrics/
+### 06:16:52 scripts/k8s-stage.sh K2
+== K2: K2: + asynchronous writes through Kafka: likes as events (202), comment counters through the transactional
+configmap/blog-config configured
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+deployment.apps/blog-worker restarted
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-worker" successfully rolled out
+NAME                           READY   STATUS        RESTARTS   AGE
+blog-api-7cc6dcc5cf-gtgwl      1/1     Running       0          39s
+blog-api-7cc6dcc5cf-jgxck      1/1     Running       0          30s
+blog-worker-64ff65f779-jc7jq   1/1     Terminating   0          39s
+blog-worker-7574dfc7cd-f5qx8   1/1     Running       0          19s
+kafka-0                        1/1     Running       0          23m
+postgres-0                     1/1     Running       0          23m
+prometheus-84db557f4-58hv6     1/1     Running       0          23m
+redis-688547f57f-8jzpr         1/1     Running       0          23m
+ramp K2: http://blog-control-plane, steps [250, 500, 1000, 1500, 2000, 2500, 3000] req/s x 60 s, window 5 s, HTTP/1.1, max in flight 1000
+  step   250 req/s: last window ok    250/s p95     14.9 ms p99     29.0 ms, in flight 0
+  step   500 req/s: last window ok    500/s p95     49.1 ms p99     98.8 ms, in flight 386
+  step  1000 req/s: last window ok    400/s p95   5334.4 ms p99   5775.6 ms, in flight 996
+  step  1500 req/s: last window ok    257/s p95   2892.6 ms p99   4325.1 ms, in flight 998
+  step  2000 req/s: last window ok    138/s p95   3327.2 ms p99   3847.8 ms, in flight 999
+  step  2500 req/s: last window ok     75/s p95   3906.0 ms p99   4367.8 ms, in flight 1000
+  step  3000 req/s: last window ok    154/s p95   1308.2 ms p99   3723.6 ms, in flight 996
+written to /results/K2_ramp.csv
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K2_metrics
+== K2 done: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K2_ramp.csv, K2_pods.csv, K2_db.txt, K2_metrics/
+### 06:25:45 scripts/k8s-stage.sh K3
+== K3: K3: the same application as K2; what changes is the HPA (2..3 API pods by CPU), applied by scripts/k8s-stage.sh.
+configmap/blog-config unchanged
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+Waiting for deployment "blog-api" rollout to finish: 0 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+deployment.apps/blog-worker restarted
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-worker" successfully rolled out
+NAME                           READY   STATUS        RESTARTS   AGE
+blog-api-7745f9f975-9ll5s      1/1     Running       0          43s
+blog-api-7745f9f975-zqjgd      1/1     Running       0          28s
+blog-worker-6dd47ff9d5-78f27   1/1     Running       0          19s
+blog-worker-7574dfc7cd-f5qx8   1/1     Terminating   0          9m16s
+kafka-0                        1/1     Running       0          32m
+postgres-0                     1/1     Running       0          32m
+prometheus-84db557f4-58hv6     1/1     Running       0          32m
+redis-688547f57f-8jzpr         1/1     Running       0          32m
+horizontalpodautoscaler.autoscaling/blog-api created
+ramp K3: http://blog-control-plane, steps [250, 500, 1000, 1500, 2000, 2500, 3000] req/s x 60 s, window 5 s, HTTP/1.1, max in flight 1000
+  step   250 req/s: last window ok    105/s p95   8650.7 ms p99   9448.5 ms, in flight 955
+  step   500 req/s: last window ok    114/s p95   1677.4 ms p99   9293.3 ms, in flight 1000
+  step  1000 req/s: last window ok     13/s p95   2364.4 ms p99   2586.9 ms, in flight 997
+  step  1500 req/s: last window ok     79/s p95   3099.0 ms p99   3911.4 ms, in flight 1000
+  step  2000 req/s: last window ok     91/s p95   3836.1 ms p99   4221.1 ms, in flight 996
+  step  2500 req/s: last window ok     85/s p95   4493.3 ms p99   4646.8 ms, in flight 996
+  step  3000 req/s: last window ok     47/s p95   3009.1 ms p99   3448.9 ms, in flight 1000
+written to /results/K3_ramp.csv
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K3_metrics
+== K3 done: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K3_ramp.csv, K3_pods.csv, K3_db.txt, K3_metrics/
+### 06:34:51 scripts/k8s-stage.sh K4
+== K4: K4: + resilience patterns: circuit breakers on Redis and Kafka, rate limiter and bulkhead on writes.
+configmap/blog-config configured
+horizontalpodautoscaler.autoscaling "blog-api" deleted from blog namespace
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+Waiting for deployment "blog-api" rollout to finish: 0 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+deployment.apps/blog-worker restarted
+Waiting for deployment "blog-worker" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-worker" successfully rolled out
+NAME                           READY   STATUS        RESTARTS   AGE
+blog-api-79dc69cf68-gzhmd      1/1     Running       0          26s
+blog-api-79dc69cf68-pcv5n      1/1     Running       0          39s
+blog-worker-6dd47ff9d5-78f27   1/1     Terminating   0          9m21s
+blog-worker-7874d5466f-sr7fd   1/1     Running       0          17s
+kafka-0                        1/1     Running       0          41m
+postgres-0                     1/1     Running       0          41m
+prometheus-84db557f4-58hv6     1/1     Running       0          41m
+redis-688547f57f-8jzpr         1/1     Running       0          41m
+horizontalpodautoscaler.autoscaling/blog-api created
+ramp K4: http://blog-control-plane, steps [250, 500, 1000, 1500, 2000, 2500, 3000] req/s x 60 s, window 5 s, HTTP/1.1, max in flight 1000
+  step   250 req/s: last window ok    105/s p95   7135.8 ms p99   8478.2 ms, in flight 982
+  step   500 req/s: last window ok    132/s p95   7833.3 ms p99   8590.3 ms, in flight 996
+  step  1000 req/s: last window ok    113/s p95   3395.5 ms p99   4122.6 ms, in flight 997
+  step  1500 req/s: last window ok    109/s p95   2008.5 ms p99   2652.6 ms, in flight 999
+  step  2000 req/s: last window ok    223/s p95   3261.7 ms p99   3684.5 ms, in flight 999
+  step  2500 req/s: last window ok    109/s p95   3517.9 ms p99   4028.2 ms, in flight 1000
+  step  3000 req/s: last window ok      0/s p95      0.0 ms p99      0.0 ms, in flight 1000
+written to /results/K4_ramp.csv
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K4_metrics
+== K4 done: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K4_ramp.csv, K4_pods.csv, K4_db.txt, K4_metrics/
+### 06:43:56 scripts/k8s-fault.sh redis
+== K4_fault_redis: 200 req/s for 180 s, redis down from 40 s to 100 s
+ramp K4_fault_redis: http://blog-control-plane, steps [200] req/s x 180 s, window 5 s, HTTP/1.1, max in flight 1000
+### 06:44:46 scripts/k8s-faults.sh
+== faults with the settings of K3, 2 API pods, no HPA
+configmap/blog-config configured
+horizontalpodautoscaler.autoscaling "blog-api" deleted from blog namespace
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+deployment.apps/blog-worker restarted
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-worker" successfully rolled out
+== K3_fault_redis: 200 req/s for 180 s, redis down from 40 s to 100 s
+ramp K3_fault_redis: http://blog-control-plane, steps [200] req/s x 180 s, window 5 s, HTTP/1.1, max in flight 1000
+1796521641 redis down
+deployment.apps/redis scaled
+1796521702 redis up
+deployment.apps/redis scaled
+  step   200 req/s: last window ok    200/s p95     47.6 ms p99    125.5 ms, in flight 0
+written to /results/K3_fault_redis_ramp.csv
+node swapped pages during the run: 219
+deployment "redis" successfully rolled out
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K3_fault_redis_metrics
+== K3_fault_kafka: 200 req/s for 180 s, kafka down from 40 s to 100 s
+ramp K3_fault_kafka: http://blog-control-plane, steps [200] req/s x 180 s, window 5 s, HTTP/1.1, max in flight 1000
+1796521833 kafka down
+statefulset.apps/kafka scaled
+1796521893 kafka up
+statefulset.apps/kafka scaled
+  step   200 req/s: last window ok    200/s p95     17.5 ms p99     37.3 ms, in flight 4
+written to /results/K3_fault_kafka_ramp.csv
+node swapped pages during the run: 215
+partitioned roll out complete: 1 new pods have been updated...
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K3_fault_kafka_metrics
+== faults with the settings of K4, 2 API pods, no HPA
+configmap/blog-config configured
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+deployment.apps/blog-worker restarted
+Waiting for deployment "blog-api" rollout to finish: 0 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-worker" successfully rolled out
+== K4_fault_redis: 200 req/s for 180 s, redis down from 40 s to 100 s
+ramp K4_fault_redis: http://blog-control-plane, steps [200] req/s x 180 s, window 5 s, HTTP/1.1, max in flight 1000
+1796522115 redis down
+deployment.apps/redis scaled
+1796522175 redis up
+deployment.apps/redis scaled
+  step   200 req/s: last window ok    200/s p95     13.8 ms p99     26.9 ms, in flight 0
+written to /results/K4_fault_redis_ramp.csv
+node swapped pages during the run: 47
+deployment "redis" successfully rolled out
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K4_fault_redis_metrics
+== K4_fault_kafka: 200 req/s for 180 s, kafka down from 40 s to 100 s
+ramp K4_fault_kafka: http://blog-control-plane, steps [200] req/s x 180 s, window 5 s, HTTP/1.1, max in flight 1000
+1796522300 kafka down
+statefulset.apps/kafka scaled
+1796522360 kafka up
+statefulset.apps/kafka scaled
+  step   200 req/s: last window ok    200/s p95     10.8 ms p99     18.1 ms, in flight 0
+written to /results/K4_fault_kafka_ramp.csv
+node swapped pages during the run: 72
+partitioned roll out complete: 1 new pods have been updated...
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K4_fault_kafka_metrics
+== rerun K3_fault_redis: settings of K3, 2 API pods, no HPA, warm-up 180 s (60 s left the first run overloaded before the fault)
+configmap/blog-config configured
+deployment.apps/blog-api scaled
+deployment.apps/blog-worker scaled
+deployment.apps/blog-api restarted
+deployment.apps/blog-worker restarted
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-api" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-api" successfully rolled out
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "blog-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "blog-worker" successfully rolled out
+  step   200 req/s: last window ok    124/s p95   8718.0 ms p99   9315.7 ms, in flight 746
+written to /results/K3_faults_warmup_ramp.csv
+== K3_fault_redis: 200 req/s for 180 s, redis down from 40 s to 100 s
+ramp K3_fault_redis: http://blog-control-plane, steps [200] req/s x 180 s, window 5 s, HTTP/1.1, max in flight 1000
+1796523969 redis down
+deployment.apps/redis scaled
+1796524030 redis up
+deployment.apps/redis scaled
+  step   200 req/s: last window ok    200/s p95    176.2 ms p99    252.2 ms, in flight 0
+written to /results/K3_fault_redis_ramp.csv
+node swapped pages during the run: 64
+deployment "redis" successfully rolled out
+metrics: /Users/izetta/Desktop/code/Java/KBTU Backend Highload/results/sis4/K3_fault_redis_metrics
+RERUN_DONE

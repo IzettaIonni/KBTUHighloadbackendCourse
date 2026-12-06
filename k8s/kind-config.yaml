@@ -1,0 +1,16 @@
+# One-node kind cluster for SIS #4: kind create cluster --config k8s/kind-config.yaml
+# The node is a Docker container; host port 8088 → ingress-nginx (port 80 in the node), 9090 → Prometheus.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: blog
+nodes:
+  - role: control-plane
+    labels:
+      ingress-ready: "true"          # ingress-nginx for kind runs on the node with this label
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8088
+        protocol: TCP
+      - containerPort: 30090
+        hostPort: 9090
+        protocol: TCP

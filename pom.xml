@@ -12,11 +12,12 @@
 	<artifactId>blogplatform</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>blogplatform</name>
-	<description>Blog Platform: REST/JSON over HTTP (SIS #2), PostgreSQL storage and tuning (SIS #3)</description>
+	<description>Blog Platform: REST/JSON over HTTP (SIS #2), PostgreSQL tuning (SIS #3), scale-out and resilience (SIS #4)</description>
 	<properties>
 		<java.version>21</java.version>
 		<easymock.version>5.7.0</easymock.version>
 		<rest-assured.version>6.3.0</rest-assured.version>
+		<resilience4j.version>2.4.0</resilience4j.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -42,6 +43,51 @@
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
+		</dependency>
+
+		<!-- SIS #4. Redis and Kafka through their plain clients, not the Spring Boot starters: like the DataSource of
+		     SIS #3 the clients are built by hand (CacheConfig, KafkaConfig), so every stage switches them on and off
+		     with one setting and the in-memory mode needs neither of them. -->
+		<dependency>
+			<groupId>io.lettuce</groupId>
+			<artifactId>lettuce-core</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.github.ben-manes.caffeine</groupId>
+			<artifactId>caffeine</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.kafka</groupId>
+			<artifactId>kafka-clients</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-circuitbreaker</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-ratelimiter</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-bulkhead</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-micrometer</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<!-- metrics for the bottleneck analysis: /actuator/prometheus, probes: /actuator/health/{liveness,readiness} -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-registry-prometheus</artifactId>
 		</dependency>
 
 		<dependency>
@@ -74,6 +120,11 @@
 		<dependency>
 			<groupId>org.testcontainers</groupId>
 			<artifactId>testcontainers-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-kafka</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

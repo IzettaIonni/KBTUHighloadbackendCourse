@@ -1,0 +1,21 @@
+K3, Postgres during the ramp (pg_stat_statements, top 15 by total time):
+ calls | total_ms | mean_ms | max_ms |  rows  |                                                     query                                                      
+-------+----------+---------+--------+--------+----------------------------------------------------------------------------------------------------------------
+ 12798 | 248067.3 |  19.383 |  487.3 | 128608 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 ORDER BY created_at, id LIMIT
+ 58225 | 126726.4 |   2.176 |  181.6 |  58225 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+  7221 |  97487.6 |  13.501 |  327.6 | 135444 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 AND (created_at, id) > ($2, $
+   946 |  12087.5 |  12.777 | 1134.1 |    915 | INSERT INTO likes (post_id, user_id) SELECT * FROM unnest($1::bigint[], $2::text[]) ON CONFLICT DO NOTHING RET
+  1890 |   9799.1 |   5.185 |   76.0 |   1568 | INSERT INTO likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+  1689 |   8951.5 |   5.300 |  206.6 |   1689 | INSERT INTO comments (post_id, author_id, text, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+  2628 |   6582.5 |   2.505 |  131.6 |  55188 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE (created_at, id) < ($1, $2)
+ 77969 |   4033.3 |   0.052 |   58.2 |      0 | BEGIN READ ONLY
+  1689 |   3576.9 |   2.118 |  107.0 |   1689 | INSERT INTO idempotency_keys (user_id, key, request_hash, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO N
+  1379 |   2887.3 |   2.094 |  226.8 |   1689 | INSERT INTO processed_events (event_id) SELECT unnest($1::text[])::uuid ON CONFLICT DO NOTHING RETURNING event
+  1379 |   2403.1 |   1.743 |   56.9 |   1688 | UPDATE posts p SET comment_count = p.comment_count + d.n FROM unnest($1::bigint[], $2::bigint[]) AS d(id, n) W
+   676 |   1481.4 |   2.191 |   85.2 |  14196 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts ORDER BY created_at DESC, id DESC
+  1689 |   1262.5 |   0.747 |   62.6 |   1689 | INSERT INTO outbox (topic, key, payload) VALUES ($1, $2, $3::jsonb)
+  1689 |   1197.8 |   0.709 |   70.9 |   1689 | UPDATE idempotency_keys SET response = $1::jsonb WHERE user_id = $2 AND key = $3
+  1568 |   1194.2 |   0.762 |   33.3 |   1568 | UPDATE posts SET like_count = like_count + 1 WHERE id = $1 RETURNING id, author_id, text, created_at, like_cou
+(15 rows)
+
+outbox backlog now: 0

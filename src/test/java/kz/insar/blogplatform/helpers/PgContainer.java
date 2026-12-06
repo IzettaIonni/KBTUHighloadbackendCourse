@@ -6,7 +6,7 @@ import org.testcontainers.utility.MountableFile;
 
 /**
  * PostgreSQL 17 in Docker for the tests of the "pg" profile, with the same schema and indexes as the benchmark
- * (db/schema.sql, db/indexes.sql run by the image on first start).
+ * (db/schema.sql, db/indexes.sql, db/async.sql run by the image on first start).
  */
 public final class PgContainer {
 
@@ -27,7 +27,9 @@ public final class PgContainer {
                 .withCopyFileToContainer(MountableFile.forHostPath("db/schema.sql"),
                         "/docker-entrypoint-initdb.d/1-schema.sql")
                 .withCopyFileToContainer(MountableFile.forHostPath("db/indexes.sql"),
-                        "/docker-entrypoint-initdb.d/2-indexes.sql");
+                        "/docker-entrypoint-initdb.d/2-indexes.sql")
+                .withCopyFileToContainer(MountableFile.forHostPath("db/async.sql"),
+                        "/docker-entrypoint-initdb.d/3-async.sql");
         container.start();
         return container;
     }

@@ -1,0 +1,39 @@
+# Redis as a cache only: no persistence (everything can be reloaded from Postgres), a memory cap with LRU eviction.
+# A Deployment, not a StatefulSet: it has no state worth keeping.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: blog
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: redis
+          image: redis:8.6-alpine
+          args: [ "redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru",
+                  "--save", "", "--appendonly", "no" ]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            tcpSocket: { port: 6379 }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: blog
+spec:
+  selector: { app: redis }
+  ports:
+    - port: 6379

@@ -1,0 +1,21 @@
+# Everything of SIS #4 except the HPA (applied from stage K3 on) and the ConfigMap pg-init (made from db/*.sql by
+# scripts/k8s-up.sh, kustomize may not read files outside k8s/).  kubectl apply -k k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - secret.yaml
+  - postgres.yaml
+  - redis.yaml
+  - kafka.yaml
+  - api.yaml
+  - worker.yaml
+  - ingress.yaml
+  - prometheus.yaml
+configMapGenerator:
+  # settings of the application; scripts/k8s-stage.sh replaces them with stages/K<n>.env
+  - name: blog-config
+    namespace: blog
+    envs: [ stages/K0.env ]
+generatorOptions:
+  disableNameSuffixHash: true

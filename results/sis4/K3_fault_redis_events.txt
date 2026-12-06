@@ -1,0 +1,3 @@
+1796523969 redis down
+1796524030 redis up
+node swapped pages during the run: 64

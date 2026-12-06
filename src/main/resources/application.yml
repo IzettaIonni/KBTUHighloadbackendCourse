@@ -11,3 +11,26 @@ spring:
 blog:
   idempotency:
     ttl: 24h
+
+# SIS #4: metrics and probes. Kubernetes probes /actuator/health/liveness and /readiness; Prometheus scrapes
+# /actuator/prometheus. Readiness deliberately does not include Redis or Kafka: without them the service degrades
+# (reads go to Postgres, likes are written synchronously) but still serves, so the pod must stay in the Service.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, prometheus, info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      # buckets of the request latency: p95/p99 per pod and over all pods (histogram_quantile in Prometheus)
+      percentiles-histogram:
+        http.server.requests: true
+    tags:
+      application: blogplatform
+
+# graceful shutdown: on SIGTERM Tomcat stops accepting, running requests finish (k8s also waits in preStop first)
+spring.lifecycle.timeout-per-shutdown-phase: 20s

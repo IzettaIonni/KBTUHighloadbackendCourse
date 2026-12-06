@@ -1,234 +1,239 @@
-# Blog Platform — SIS #3: Database tuning
+# Blog Platform — SIS #4: Scale-out and resilience
 
-> **Task (syllabus):** Database tuning. Design the schema and indexes for the workload, analyse query plans with
-> EXPLAIN ANALYZE, apply partitioning, read replicas and connection pooling; submit a before/after benchmark
-> with p95/p99 and an explanation of every gain.
+> **Task (syllabus):** Scale-out and resilience. Extend the service with caching, asynchronous processing (Kafka)
+> and resilience patterns, deploy it to Kubernetes with horizontal pod autoscaling, run a load test and submit a
+> bottleneck analysis.
 
-The blog service of SIS #2 (REST/JSON over HTTP/2: posts, comments, likes, idempotency keys) now keeps its data
-in PostgreSQL 17. Every tuning step is a separate benchmark stage that adds one change to the previous stage,
-so the gain of each change is measured on its own.
+The blog service of SIS #3 (REST/JSON: posts, comments, likes, idempotency keys; PostgreSQL 17 with indexes and a
+HikariCP pool) now runs in a one-node Kubernetes cluster (kind) behind an L7 ingress, and gets the three extensions
+of the task, each switched on by settings, so every one is measured on its own:
 
-| Stage | What is added | How it is applied |
+| Stage | What is added | Settings ([k8s/stages](k8s/stages)) |
 |---|---|---|
-| **S0** | baseline: tables with primary keys only, a new database connection per transaction | `scripts/load.sh` |
-| **S1** | indexes for the feed and for the comments of a post | `scripts/sql.sh db/indexes.sql` |
-| **S2** | HikariCP connection pool, 10 connections | application setting `blog.db.pool=hikari` |
-| **S3** | comments partitioned by `HASH (post_id)`, 8 partitions | `scripts/sql.sh db/partition.sql` |
-| **S4** | read-only transactions on a streaming replica | `scripts/env.sh replica`, setting `blog.db.replica-url` |
+| **K0** | the SIS #3 service in Kubernetes: 2 API pods behind ingress-nginx, Postgres, probes, limits | `K0.env` |
+| **K1** | cache-aside: Caffeine (1 s) in every pod + Redis shared by the pods | `BLOG_CACHE_*` |
+| **K2** | Kafka: likes as events (202 Accepted), comment counters through a transactional outbox, a worker pod applies them in batches | `BLOG_KAFKA_*` |
+| **K3** | horizontal pod autoscaling of the API, 2–3 pods by CPU | [k8s/hpa.yaml](k8s/hpa.yaml) |
+| **K4** | resilience: circuit breakers on Redis and Kafka, rate limiter and bulkhead on writes | `BLOG_RESILIENCE_*` |
+
+Every stage gets the same load: an open-model ramp of the SIS #3 mixed workload, 250 → 3000 requests/s in 60 s
+steps; the fault experiments stop Redis and Kafka for 60 s under constant load, with and without the resilience
+patterns. The analysis is in [REPORT.md](REPORT.md), all numbers in [results/sis4/results.md](results/sis4/results.md).
 
 ## Results
 
-1 000 000 posts, 5 000 000 comments, 2 000 000 likes; 16 clients; p95 / p99 in ms, median of 3 runs
-([results/results.md](results/results.md), analysis in [REPORT.md](REPORT.md)):
+1 000 000 posts, 5 000 000 comments, 2 000 000 likes; the whole cluster in a 6-CPU / 5.5 GB Docker VM of a
+MacBook Air (8 GB). Capacity = the highest offered load served completely (ok = offered, no errors):
 
-| Scenario | S0 | S1 indexes | S2 pool | S3 partitioning | S4 replica |
+| | K0 | K1 cache | K2 Kafka | K3 HPA | K4 resilience |
 |---|---:|---:|---:|---:|---:|
-| getPost | 95.9 / 122.0 | 94.9 / 124.8 | 4.65 / 6.87 | 5.44 / 8.08 | 7.42 / 13.2 |
-| listPosts | 1944 / 2031 | 96.0 / 112.5 | 4.82 / 6.52 | 5.07 / 7.24 | 6.12 / 9.85 |
-| listComments | 3873 / 4232 | 108.3 / 124.5 | 11.2 / 15.5 | 12.3 / 16.5 | 22.3 / 33.4 |
-| likePost | 109.2 / 130.4 | 108.1 / 123.9 | 10.7 / 15.5 | 10.2 / 14.2 | 23.2 / 37.4 |
-| createComment | 114.4 / 132.1 | 120.9 / 138.0 | 17.0 / 22.5 | 21.5 / 30.9 | 52.0 / 101.8 |
-| **mixed** | **3392 / 4211** | **100.3 / 118.6** | **10.6 / 17.2** | **11.2 / 17.3** | **29.3 / 90.4** |
-| mixed, requests/s | 13 | 250 | 2878 | 2739 | 1357 |
+| capacity, req/s | **1000** | 500 | 500 | < 250 | < 250 |
+| p99 at 250 req/s, ms | 32 | 43 | 61 | 9767 | 9906 |
+| p99 at 500 req/s, ms | 25 | 51 | 328 | 9721 | 9782 |
+| p99 at 1000 req/s, ms | **69** | 3264 | 6812 | 9903 | 9132 |
+| ok req/s at 1500–3000 offered | ~1020 | ~800 | ~350 | ~200 | ~210 |
+| CPU of the API pods at 500 req/s, cores | 0.73 | 0.93 | 1.25 | – | – |
 
-- **S1, indexes, −97% p99:** the feed and the comment page stop scanning and sorting whole tables
-  (71 519 pages → 24 for a comment page, 494 → 0.4 ms in `EXPLAIN ANALYZE`).
-- **S2, pool, −86% p99, 11.5× throughput:** a new connection per transaction cost ~59 ms under load (TCP, a
-  new backend process, SCRAM login), almost all of the latency left after S1; the database opened 113 326
-  connections in S1 and 1 in S2.
-- **S3, partitioning, no gain:** pruning reads one partition, but its index is as deep as the whole one;
-  comment inserts are slower (two indexes with random inserts instead of one).
-- **S4, replica, slower here:** the replica shares the 4 CPUs and 3.8 GB of one Docker VM with the primary; two
-  copies of the database no longer fit in its memory and a page read became 8× slower. Routing itself works:
-  704 003 read transactions on the replica, replication lag p99 213 ms.
+The bottleneck analysis in short ([REPORT.md](REPORT.md)):
 
-The configuration to keep is S2 (indexes + pool): mixed p99 17 ms against the 120 ms target of SIS #1.
+- **K0, the database:** at ~1000 req/s the 2 × 10 pool connections are all busy and up to 350 requests wait for one
+  (Hikari, Prometheus); Postgres has CPU left (1.1 of 6 cores) but the comment pages (25% of the requests) read
+  13 ms on average, partly from disk: 1.35 GB of tables against 192 MB of shared buffers. The API pods use 1.1 of
+  their 4 cores. Over the capacity requests wait 2 s for a connection and get **503 + Retry-After** instead of
+  queueing without end.
+- **K1, the cache does not pay off for this workload:** the 1 000 000 posts are read with a long tail (the most
+  popular 1% get 21% of the requests), so only 24% of the lookups hit Caffeine and 19% Redis. Every miss costs two
+  more network round trips (GET, then SET) on top of the database query it did not save: the API pods need 27%
+  more CPU at 500 req/s, and the capacity falls to ~800 req/s.
+- **K2, Kafka helps the writes, not the capacity:** writes are 5% of the workload; a like is answered after the
+  broker acknowledgement and applied in batches (2 statements per batch instead of 2 per like). But the API pods use 2× the CPU of K1 at 250 req/s once the worker runs, and the capacity falls to ~500.
+  The reason is only partly isolated (REPORT.md, K2).
+- **K3, autoscaling adds pods, not CPUs:** the HPA scales out within 15 s (60% of the 400m request is passed already
+  at 250 req/s), but on one node whose CPUs are already in use the new JVM (30–60 s of startup at up to 2 cores)
+  takes CPU from the pods that serve; they miss their probes, leave the Service, and the load on the rest grows.
+- **K4, resilience patterns limit the damage of a failing dependency** (fault experiments below) but cannot create
+  capacity: in the ramp they open the Redis breaker (the pods are too slow to get Redis answers within 25 ms) and
+  serve from Postgres.
+- **Defects the load test found, all fixed** (REPORT.md, "What the load test found"): probes on the request port
+  (liveness kills under load), the Redis connection made on the request thread under a lock, Redis calls while a
+  database connection was held, the Serial GC on < 2 CPUs, an OOM-kill budget, the port forwarder of Docker
+  Desktop as the bottleneck, and the exhausted pool answered as a 500 with an ERROR stack trace whose logging
+  slowed the pods further.
+
+Fault experiments, 200 req/s, 2 API pods, dependency stopped from 40 s to 100 s
+([REPORT.md](REPORT.md#fault-experiments)):
+
+| Run | Before (0–40 s) | Dependency down (40–100 s) | First 30 s after | Errors in total |
+|---|---|---|---|---|
+| Redis down, K3 settings (no breakers) | 200 ok/s, p50 104 ms | 143 ok/s, p50 2.4 s, p99 9.9 s | 181 ok/s, p50 1.4 s | 4 018 (503, timeouts, not sent) |
+| Redis down, K4 settings (breakers) | 200 ok/s, p50 31 ms | 200 ok/s, p50 4 ms, p99 346 ms | 200 ok/s, p50 3 ms | 0 |
+| Kafka down, K3 settings | 200 ok/s, p50 9 ms | 200 ok/s, p50 5 ms, p99 1.5 s | 200 ok/s | 0 |
+| Kafka down, K4 settings | 200 ok/s, p50 4 ms | 200 ok/s, p50 3 ms, p99 509 ms | 200 ok/s | 0 |
+
+Kafka down: the likes fall back to a synchronous insert (`blog_likes_total{path=sync_fallback}`), comment counts wait in the outbox (up to ~300
+rows) and are sent within 10 s after Kafka is back, in both settings. Redis down: without the breaker the two pods,
+already near their limit at 200 req/s in the K3 settings, fell over; with it the requests did not notice.
 
 ## Where each part of the task is
 
 | Part of the task | Files | Explained in |
 |---|---|---|
-| Schema for the workload | [db/schema.sql](db/schema.sql) | [Schema](#schema) |
-| Indexes for the workload | [db/indexes.sql](db/indexes.sql) | [Indexes](#indexes), [REPORT.md](REPORT.md#s1-indexes) |
-| EXPLAIN ANALYZE | [db/explain.sql](db/explain.sql) → `results/explain/S0.txt` … `S4.txt` | [REPORT.md](REPORT.md) |
-| Partitioning | [db/partition.sql](db/partition.sql) | [Partitioning](#partitioning), [REPORT.md](REPORT.md#s3-partitioning) |
-| Read replica | [docker-compose.yml](docker-compose.yml), [PgConfig](src/main/java/kz/insar/blogplatform/config/PgConfig.java) | [Read replica](#read-replica), [REPORT.md](REPORT.md#s4-read-replica) |
-| Connection pooling | [PgConfig](src/main/java/kz/insar/blogplatform/config/PgConfig.java) | [Connection pool](#connection-pool), [REPORT.md](REPORT.md#s2-connection-pool) |
-| Before/after benchmark, p95/p99 | [Bench](src/main/java/kz/insar/blogplatform/bench/Bench.java), [scripts/stage.sh](scripts/stage.sh) → [results/results.md](results/results.md) | [Benchmark](#benchmark) |
-| Explanation of every gain | `results/S*_db.txt`, `results/explain/` | [REPORT.md](REPORT.md) |
+| Caching | [cache/](src/main/java/kz/insar/blogplatform/cache) `TwoLevelCache`, `RedisRemoteCache`, `CacheReads`, `Caching*Repository` | [Caching](#caching), [REPORT.md](REPORT.md#k1-cache) |
+| Asynchronous processing (Kafka) | [async/](src/main/java/kz/insar/blogplatform/async) `LikePublisher`, `OutboxCommentCounter`, `OutboxRelay`, `BatchConsumer`, `*BatchHandler`, [db/async.sql](db/async.sql) | [Kafka](#asynchronous-processing-kafka), [REPORT.md](REPORT.md#k2-kafka) |
+| Resilience patterns | [resilience/](src/main/java/kz/insar/blogplatform/resilience) `Resilience`, `GuardedPostService`; breakers in `RedisRemoteCache`, `LikePublisher` | [Resilience](#resilience-patterns), [REPORT.md](REPORT.md#fault-experiments) |
+| Kubernetes deployment | [k8s/](k8s) manifests, [Dockerfile](Dockerfile), [scripts/k8s-up.sh](scripts/k8s-up.sh) | [Kubernetes](#kubernetes) |
+| Horizontal pod autoscaling | [k8s/hpa.yaml](k8s/hpa.yaml), metrics-server | [Kubernetes](#kubernetes), [REPORT.md](REPORT.md#k3-autoscaling) |
+| Load test | [LoadRamp](src/main/java/kz/insar/blogplatform/bench/LoadRamp.java), [scripts/k8s-stage.sh](scripts/k8s-stage.sh), [scripts/k8s-faults.sh](scripts/k8s-faults.sh) | [Load test](#load-test) |
+| Bottleneck analysis | Prometheus series `results/sis4/K*_metrics/`, `pg_stat_statements` `results/sis4/K*_db.txt` | [REPORT.md](REPORT.md) |
 
-## Workload
-
-The workload of SIS #1: a blog where reading is far more frequent than writing. Every API call is one
-transaction; the SQL below is exactly what the Pg repositories send.
-
-| Operation | HTTP | SQL in the transaction | Share in `mixed` |
-|---|---|---|---:|
-| getPost | `GET /posts/{id}` | `SELECT … FROM posts WHERE id = ?` | 40% |
-| listPosts | `GET /posts?cursor=&limit=` | `SELECT … FROM posts WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?` | 30% |
-| listComments | `GET /posts/{id}/comments?cursor=&limit=` | post exists? + `SELECT … FROM comments WHERE post_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?` | 25% |
-| likePost | `PUT /posts/{id}/like` | post exists? + `INSERT INTO likes … ON CONFLICT DO NOTHING` + `UPDATE posts SET like_count = like_count + 1` | 3% |
-| createComment | `POST /posts/{id}/comments` + `Idempotency-Key` | `INSERT INTO idempotency_keys … ON CONFLICT DO NOTHING` + post exists? + `INSERT INTO comments` + `UPDATE posts SET comment_count = comment_count + 1` + `UPDATE idempotency_keys SET response` | 2% |
-
-`createPost` works like `createComment`. Pages are 20 rows; the repositories ask for 21 to know whether a next page
-exists. Pagination is keyset (cursor = `created_at` + `id` of the last row), never `OFFSET`.
-
-Test data ([db/load.sql](db/load.sql)), generated inside Postgres: 1 000 000 posts over one year, 5 000 000
-comments and 2 000 000 likes (1 997 459 after dropping repeated user–post pairs), 1.3 GB. Comments and likes are
-skewed like on a real blog: `post_id = 1 + floor(posts · random()³)` gives a few posts with tens of thousands of
-comments (the most commented one has 49 865) and a long tail with one or two (the median is 3).
-
-## Schema
-
-[db/schema.sql](db/schema.sql), one table per repository of SIS #2:
+## Architecture
 
 ```
-posts (id BIGSERIAL PK, author_id TEXT, text TEXT, created_at TIMESTAMPTZ, like_count BIGINT, comment_count BIGINT)
-comments (id BIGSERIAL PK, post_id BIGINT → posts, author_id TEXT, text TEXT, created_at TIMESTAMPTZ)
-likes (post_id BIGINT → posts, user_id TEXT, created_at TIMESTAMPTZ, PK (post_id, user_id))
-idempotency_keys (user_id TEXT, key TEXT, request_hash TEXT, response JSONB, expires_at TIMESTAMPTZ, PK (user_id, key))
+ LoadRamp (in the kind network)
+     │ HTTP/1.1
+     ▼
+ ingress-nginx ── balances every request over the ready API pods (L7)
+     │
+     ▼
+ blog-api × 2 (K3/K4: HPA 2–3) ───────────────┬────────────────┐
+     │ Caffeine L1 (1 s)                       │ likes,         │ reads miss
+     │                                         │ outbox rows    │
+     ├──── Redis (L2, shared) ◄────────────────┼── evictions ───┤
+     │                                         ▼                │
+     ├──── PostgreSQL 17 ◄── outbox relay ── blog-worker ◄── Kafka (likes, comment-counts, DLQs)
+     │       (pool: 10 per pod)                  (batches: 2 statements per batch)
+     ▼
+ Prometheus (5 s): request latency per pod, CPU + throttling (cAdvisor), Hikari, cache, Kafka, breakers, GC
 ```
 
-Decisions and the reason for each:
+The API and the worker are the same jar: the worker is an API instance with `BLOG_KAFKA_CONSUMERS=true` that gets no
+HTTP traffic (its own Deployment, not behind the Service).
 
-- **Counters in the post row** (`like_count`, `comment_count`). Every post the API returns carries both counters;
-  counting them would be two `count(*)` per post, 40 per feed page. They are changed with
-  `UPDATE … SET like_count = like_count + 1` in the same transaction as the like or comment insert: the database
-  adds, so concurrent likes are not lost (`PgStorageIT`: 20 simultaneous likes → 20).
-- **One like per user = the primary key `(post_id, user_id)`.** `INSERT … ON CONFLICT DO NOTHING` returns 0 rows for
-  a repeated like, then the counter is not increased. The same key serves "likes of a post": `post_id` is its first column.
-- **Idempotency keys in a table**, key `(user_id, key)`. A second request with the same key blocks on the primary
-  key until the first transaction ends, then reads the response the first one stored as JSONB in the same
-  transaction; if the first one rolls back, the key is free again (`PgStorageIT`: 20 simultaneous `createPost`
-  with one key → one post). Expired keys are deleted every hour by `expires_at`.
-- **`TEXT` for user ids**: `X-User-Id` is a free string in the API of SIS #2.
-- **`TIMESTAMPTZ` cut to whole milliseconds**: the API cursor carries milliseconds; with microseconds in the table
-  a cursor would fall between two rows and pages would skip or repeat rows.
-- **Only primary and foreign keys** in the schema: secondary indexes are added in S1, so S0 measures without them.
+## Caching
 
-## Indexes
+`TwoLevelCache` (cache-aside): L1 Caffeine in every pod (1 s TTL, so a change is visible everywhere within a
+second), L2 Redis shared by all pods.
 
-[db/indexes.sql](db/indexes.sql). Each index has the columns of one query, in the order of its `WHERE` + `ORDER BY`,
-so Postgres reads the 21 rows of a page from the index in order and stops; without it, it reads the whole table
-and sorts it to return 21 rows.
+- **What is cached:** a post by id (60 s, evicted after the commit of every change of it), feed pages (the first
+  page 1 s, deeper pages 30 s, no eviction: a new post only changes the first page), comment pages (5 s), and
+  "this post does not exist" (5 s).
+- **Stampede protection:** misses of one key in one pod wait for a single database load (single flight); the TTL
+  gets ±10% jitter so keys loaded together do not expire together.
+- **Invalidation after the commit:** evicting before it lets a concurrent reader put the old row back.
+- **Degradation:** Redis slower than 50 ms or down = a miss, the request reads Postgres; Redis connects in the
+  background, never on a request thread.
+- **No database connection during Redis I/O:** `CacheReads` runs the database query of a miss in its own short
+  read-only transaction, so a pool connection is never held while the request waits for Redis (found in the load
+  test: it exhausted the pool).
+- Metrics: `blog_cache_requests_total{level, result}`, `blog_cache_loads_total`.
 
-| Index | Query |
-|---|---|
-| `posts (created_at DESC, id DESC)` | feed: `WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT 21` |
-| `comments (post_id, created_at, id)` | comments of a post: `WHERE post_id = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT 21` |
+## Asynchronous processing (Kafka)
 
-Not added on purpose: `likes (post_id)` and `idempotency_keys (user_id)` are the first columns of the primary keys;
-`posts (id)`, `comments (id)` are primary keys. Every extra index slows down every insert and takes memory.
+Kafka 4.2 (KRaft, one broker). Topics `likes` and `comment-counts`, 6 partitions each, plus a dead letter topic each.
 
-## Partitioning
+- **Likes:** `likePost` checks that the post exists (a cache hit, usually), sends a `LikeEvent` and answers
+  **202 Accepted** after the broker acknowledged it (`acks=all`, idempotent producer, at most 500 ms). If Kafka does
+  not answer in time, the like is written synchronously as before: slower, not lost, not an error.
+- **Comment counters, transactional outbox:** the comment and its event row are inserted in one transaction; the
+  relay in the worker sends the rows (`FOR UPDATE SKIP LOCKED`, 500 at a time) and deletes them after the
+  acknowledgement. No dual write: a comment is never counted without existing, or exists without being counted.
+- **Consumers:** at least once (apply the batch in one transaction, then commit the offsets) and idempotent: a like
+  delivered twice conflicts on the primary key and is not counted twice; comment events are deduplicated through
+  `processed_events`. A failing batch is retried event by event with backoff; an event that still fails goes to
+  the dead letter topic, so one bad event does not stop its partition.
+- **Batches:** a batch of likes is 2 statements (`INSERT … SELECT FROM unnest(…) ON CONFLICT DO NOTHING RETURNING`,
+  then one `UPDATE` per post with the number of new likes), instead of 2 per like; the row of a popular post is
+  locked once per batch instead of once per like.
+- Metrics: `blog_likes_total{path=kafka|sync_fallback}`, `blog_outbox_backlog`, consumer lag.
 
-[db/partition.sql](db/partition.sql) turns `comments`, the biggest table, into 8 partitions by `HASH (post_id)`, in
-one transaction that blocks writes to `comments` while it copies (64 s for 5M rows), keeping every row and the id
-sequence (`PgPartitionIT` checks both). The application does not change.
+## Resilience patterns
 
-- **Why `post_id`**: every query on comments has `post_id = ?`, so Postgres prunes 7 of 8 partitions
-  (`results/explain/S3.txt`: the plan names one partition only).
-- **Why hash, not range by date**: queries never filter comments by date; with a range by date the comments of one
-  post would be spread over every partition.
-- **Why not posts**: `getPost` has only the id; partitioning posts by date would make it look into every partition.
-- **Primary key `(post_id, id)`**: a unique key of a partitioned table must contain the partition key.
+Resilience4j, all switched on by `BLOG_RESILIENCE_ENABLED` (stage K4):
 
-## Connection pool
+| Pattern | Where | Setting | When it acts |
+|---|---|---|---|
+| Circuit breaker | Redis calls | of the last 20 calls 50% failed or 80% slower than 25 ms → open 5 s | Redis down or slow: misses at once instead of waiting 50 ms per call |
+| Circuit breaker | Kafka sends | 50% failed or 80% slower than 250 ms → open 5 s | Kafka down: likes written synchronously at once instead of after 500 ms |
+| Rate limiter | writes, outermost | 1000 writes/s per pod, no waiting | above: **429** + `Retry-After` |
+| Bulkhead | writes, next to the database | 8 concurrent writes per pod (pool: 10), 20 ms wait | slow writes (the row lock of a hot post) can never take all connections from the reads: **503** |
+| Timeouts | Redis 50 ms, Kafka 500 ms, pool 2 s, ingress 30 s | | every wait is bounded |
+| Fallbacks | Redis → Postgres, Kafka → synchronous write | | the service degrades instead of failing |
 
-[PgConfig](src/main/java/kz/insar/blogplatform/config/PgConfig.java), setting `blog.db.pool`:
+The order of the service chain (`ServiceChainConfig`): rate limiter → async likes → bulkhead → transactional
+service → caching repositories → Postgres; a rejected request costs nothing, an async like takes no bulkhead slot.
 
-- `none` (S0, S1): `SimpleDriverDataSource`, every transaction opens a new connection: a TCP connection, a new
-  Postgres backend process and a SCRAM-SHA-256 login, then closes it.
-- `hikari` (S2–S4): HikariCP with a fixed size of 10 (`minimumIdle = maximumPoolSize`): all connections are open
-  before the load starts. 10 = about 2 × the 4 CPUs of the database; more connections than CPUs only make queries
-  wait for each other inside Postgres. 16 clients share 10 connections, a connection is held only during
-  one transaction (well under a millisecond with the indexes).
+## Kubernetes
 
-## Read replica
+One-node [kind](https://kind.sigs.k8s.io) cluster ([k8s/kind-config.yaml](k8s/kind-config.yaml)), namespace `blog`,
+everything in [k8s/](k8s) (`kubectl apply -k k8s`):
 
-[docker-compose.yml](docker-compose.yml) runs a second Postgres 17 (`replica`, port 15433), created with
-`pg_basebackup -R` from the primary and following its WAL stream (streaming replication, hot standby,
-`hot_standby_feedback=on`).
+| Manifest | What | Resources (request / limit) |
+|---|---|---|
+| `api.yaml` | Deployment `blog-api` (2 replicas, rolling update without lowering capacity), Service | 400m / 2 CPU, 384Mi / 512Mi |
+| `worker.yaml` | Deployment `blog-worker` (Kafka consumers, outbox relay; 0 replicas in K0/K1) | 200m / 1 CPU, 320Mi / 448Mi |
+| `postgres.yaml` | StatefulSet, schema and indexes from `db/` (ConfigMap), `pg_stat_statements` | 500m / –, 512Mi / 768Mi |
+| `redis.yaml` | Deployment, no persistence, 256 MB LRU | 100m / –, 64Mi / 256Mi |
+| `kafka.yaml` | StatefulSet, KRaft, one broker, topic auto-creation off | 250m / –, 448Mi / 512Mi |
+| `ingress.yaml` | ingress-nginx, `/posts` → `blog-api` (L7: every request balanced, not every connection) | |
+| `hpa.yaml` | HPA autoscaling/v2: 2–3 pods, 60% of the CPU request; scale up at once, down after 2 min | |
+| `prometheus.yaml` | Prometheus, scrapes the pods (annotations) and cAdvisor every 5 s | 100m / –, 128Mi / 256Mi |
+| `secret.yaml`, `stages/*.env` | database credentials (Secret), application settings (ConfigMap `blog-config`) | |
 
-Routing ([PgConfig](src/main/java/kz/insar/blogplatform/config/PgConfig.java)): `LazyConnectionDataSourceProxy`
-takes the real connection only at the first statement, when it already knows whether the transaction is read-only,
-and with `blog.db.replica-url` set sends `@Transactional(readOnly = true)` (getPost, listPosts, listComments) to the
-replica. Writes, and the reads inside write transactions (the "post exists?" of likePost), stay on the primary.
-`PgReplicaRoutingIT` checks this with two separate databases.
+Probes and limits, each from a failure in the load test:
 
-The price is replication lag: right after a write the replica may not have it yet, so a client that adds a comment
-and immediately reloads the list may not see it at once. Measured in S4 (`results/S4_lag.csv`): median 1 ms,
-p99 213 ms, max 842 ms.
+- probes on the management port 8081 (its own Tomcat connector): with them on 8080, an overloaded pod missed its
+  liveness probe and was restarted, which moved its load onto the other pod (cascade);
+- startup probe (up to 120 s) before liveness and readiness: a JVM on a busy node takes 30–60 s to start;
+- readiness fails after 2 missed probes (6 s): a stuck pod leaves the Service quickly; liveness only after 6
+  (60 s): a slow pod is not a dead one;
+- readiness does not include Redis or Kafka: without them the service degrades but still serves;
+- CPU limit 2: with 1 CPU, 40% of the 100 ms CFS periods were throttled at 200 req/s; `-XX:ActiveProcessorCount=2`
+  keeps the JVM on G1 (it chooses the Serial GC when it sees fewer than 2 CPUs: pauses of up to 2.8 s);
+- heap = 50% of the memory limit: thread stacks, metaspace, the code cache and the socket buffers of up to 1000 open
+  connections need the other half (with 75% the pods were OOM-killed).
 
-## Benchmark
+## Load test
 
-[Bench](src/main/java/kz/insar/blogplatform/bench/Bench.java), started by [scripts/stage.sh](scripts/stage.sh)
-against the application running as a separate process:
+[LoadRamp](src/main/java/kz/insar/blogplatform/bench/LoadRamp.java), run by
+[scripts/k8s-stage.sh](scripts/k8s-stage.sh) as a container inside the kind network (1.5 CPUs of the VM):
 
-- closed model: 16 clients, each sends the next request only after the full response; REST over HTTP/2 (h2c)
-  like in SIS #2, one multiplexed connection;
-- per stage the server is started fresh with the settings of the stage and first gets 30 s of the mixed load
-  (thrown away); per scenario 5 s warm-up (thrown away) + 20 s measured; 3 runs, every number is the median;
-- no retries and a 30 s timeout, so every slow request is counted with its real latency;
-- scenarios: each operation alone (the gain of a change on its query) and `mixed` (the whole workload);
-- next to the latencies every stage records what the database saw: `EXPLAIN (ANALYZE, BUFFERS)` of every query
-  (`results/explain/S<n>.txt`), `pg_stat_statements`, connections opened and transactions (`results/S<n>_db.txt`).
+- **open model:** requests are sent on a schedule whatever the server does, like independent users; latency is
+  measured from the planned send time, so a server that falls behind cannot hide it (no coordinated omission);
+- the mixed workload of SIS #1/#3: 40% getPost, 30% listPosts, 25% listComments, 3% likePost, 2% createComment;
+  posts chosen as `N · r³` (the most popular 1% of the posts get 21% of the requests);
+- per stage: settings applied, pods restarted, Redis emptied; 60 s warm-up at 200 req/s (thrown away); then 250,
+  500, 1000, 1500, 2000, 2500, 3000 req/s for 60 s each; at most 1000 requests in flight (beyond, the request is
+  counted as "not sent"), 10 s timeout;
+- next to it, every 5 s: ready pods, HPA replicas, CPU per pod, the pages the node swapped (`K*_pods.csv`); the
+  Prometheus series of the run (`K*_metrics/`); `pg_stat_statements` (`K*_db.txt`);
+- numbers in [results/sis4/results.md](results/sis4/results.md): the second half of every step (the first half is
+  the transition), latency = median of the 5 s windows.
 
 ## How to run
 
-Needed: Docker with Compose v2, Java 21 (the Maven wrapper downloads Maven). Free ports: 15432 and 15433 (the
-databases, not 5432, which a Postgres installed on the host often holds) and 8080 (the application).
-
-The whole benchmark from scratch (about an hour), results in `results/`:
+Needed: Docker (6 CPUs and 5.5 GB for its VM; on an 8 GB laptop close other applications, see REPORT.md),
+[kind](https://kind.sigs.k8s.io), kubectl, Java 21. Port 8088 (ingress) and 9090 (Prometheus) free.
 
 ```bash
-scripts/all.sh
+scripts/k8s-up.sh        # cluster, ingress-nginx, metrics-server, image build, all manifests
+scripts/k8s-load.sh      # 1M posts, 5M comments, 2M likes (~5 min)
+scripts/k8s-all.sh       # K0..K4, fault experiments, results/sis4/results.md (~1.5 h)
 ```
 
-The same step by step:
+One stage or one fault experiment:
 
 ```bash
-scripts/env.sh up                                   # primary on localhost:15432
-scripts/load.sh                                     # schema + 1M posts, 5M comments, 2M likes
-scripts/stage.sh 0                                  # S0
-scripts/sql.sh db/indexes.sql && scripts/stage.sh 1
-scripts/stage.sh 2
-scripts/sql.sh db/partition.sql && scripts/stage.sh 3
-scripts/env.sh replica && scripts/stage.sh 4        # replica on localhost:15433
+scripts/k8s-stage.sh K1
+scripts/k8s-faults.sh
+RAMP_OPTS="-Dramp.steps=200,400 -Dramp.stepSeconds=20" scripts/k8s-stage.sh K0
 ```
 
-A quick try on small data (a few minutes):
+The API through the ingress: `curl 'http://localhost:8088/posts?limit=2'`; Prometheus: http://localhost:9090.
+`python3 scripts/k8s-report.py` rebuilds `results/sis4/results.md`; `scripts/k8s-down.sh` deletes the cluster.
 
-```bash
-scripts/load.sh 20000 100000 40000
-BENCH_OPTS="-Dbench.runs=1 -Dbench.appWarmup=5 -Dbench.duration=5" scripts/stage.sh 0
-```
-
-Other commands: `scripts/env.sh status` (data size, indexes, partitioning, replica), `scripts/explain.sh <label>`
-(query plans of the current state), `scripts/connections.sh` (what one connection costs, pgbench),
-`scripts/env.sh down` (stop and delete the databases).
-
-What a run writes to `results/`:
-
-| File | Content |
-|---|---|
-| `S<n>.csv` | every run and the median: requests, errors, RPS, p50 / p95 / p99 / max per scenario |
-| `results.md` | the before/after tables of all stages, regenerated after every stage |
-| `explain/S<n>.txt` | `EXPLAIN (ANALYZE, BUFFERS)` of every repository query, taken before the stage |
-| `S<n>_db.txt` | `pg_stat_statements` (time, rows, pages per query), connections opened, transactions |
-| `S4_lag.csv` | replication lag once per second during S4 |
-| `setup.txt` | data loading, index build and partitioning times |
-| `connections.txt` | cost of a new vs a reused connection |
-
-The application alone, on the database of `scripts/env.sh up` + `scripts/load.sh`:
-
-```bash
-./mvnw -DskipTests package
-java -jar target/blogplatform-0.0.1-SNAPSHOT.jar --spring.profiles.active=pg
-curl 'http://localhost:8080/posts?limit=2'
-```
-
-Without `--spring.profiles.active=pg` the service runs on the in-memory storage of SIS #2.
+The application alone, without Kubernetes, still runs as in SIS #3 (`scripts/env.sh up`, `scripts/load.sh`,
+`java -jar target/blogplatform-0.0.1-SNAPSHOT.jar --spring.profiles.active=pg`); the SIS #4 parts are off by
+default and switched on with `--blog.cache.enabled=true --blog.cache.redis-url=…` etc.
 
 ## Tests
 
@@ -236,26 +241,28 @@ Without `--spring.profiles.active=pg` the service runs on the in-memory storage 
 ./mvnw verify
 ```
 
-40 unit tests and 49 integration tests; the PostgreSQL tests start `postgres:17.12` with Testcontainers (Docker
-needed) and apply the same `db/schema.sql` and `db/indexes.sql` as the benchmark.
+115 tests, all passing (60 unit tests in 9 classes, 55 integration tests in 10 classes); Testcontainers start Postgres, Redis and Kafka (Docker needed).
 
 | Test | What it checks |
 |---|---|
-| `PgPostControllerIT` | every HTTP test of the API again on PostgreSQL: the storage changed, the API did not |
-| `PgStorageIT` | 20 concurrent `createPost` with one idempotency key → one row; the stored JSONB response is replayed; rollback frees the key; 20 concurrent likes are all counted |
-| `PgPartitionIT` | `db/partition.sql` on a table with data: no comment lost, ids continue, pagination the same, the plan reads one partition |
-| `PgReplicaRoutingIT` | read-only transactions go to the replica, writes and reads inside writes to the primary |
-| `PostControllerRESTAssuredIT`, `BlogClientIT`, `Http2IT`, unit tests | the API, client, HTTP/2 and services on the in-memory storage |
+| `TwoLevelCacheTest` | load once then serve from Redis; L1 before Redis; negative caching; 16 concurrent misses → 1 load; Redis down → database; eviction waits for the commit; TTL jitter; hit/miss metrics |
+| `RedisRemoteCacheTest` | Redis unreachable: 320 concurrent gets all miss within 1 s, no request waits for the connection |
+| `CachedPostsIT` | the API with Redis: reads served from the cache; a like or a comment visible at once; no pool connection held while Redis is asked |
+| `KafkaPipelineIT` | Kafka + Postgres: likes applied by the consumer once; comment counts through the outbox, a duplicate event counted once |
+| `AsyncLikesPostServiceTest`, `LikeBatchHandlerTest` | 202 path, fallback on timeout and on an open breaker, 404 for a missing post; batch counting |
+| `GuardedPostServiceTest` | rate limiter rejects writes above the limit but not reads; bulkhead rejects a write when all slots are busy; patterns off = nothing created |
+| `PoolExhaustedIT` | no free pool connection → 503 + `Retry-After` |
+| `PgPostControllerIT`, `PgStorageIT`, `PgReplicaRoutingIT`, … | everything of SIS #2/#3 unchanged |
 
 ## Code
 
 | Path | What is inside |
 |---|---|
-| `config/PgConfig` | data source of the `pg` profile: pool or no pool, primary / replica routing, transactions |
-| `repositories/impl/Pg*Repository` | the SQL of the workload with `JdbcClient` |
-| `repositories/impl/InMemory*Repository` | the storage of SIS #2, default profile |
-| `services/impl/PostServiceImpl` | transactions: read-only for reads, one read-write transaction per write |
-| `services/impl/IdempotencyServiceImpl` | idempotency keys on top of `IdempotencyRepository` |
-| `bench/Bench`, `bench/BenchReport` | the benchmark and the report `results/results.md` |
-| `db/` | schema, test data, indexes, partitioning, query plans, replication user |
-| `scripts/` | `all.sh` (the whole benchmark), `env.sh`, `load.sh`, `sql.sh`, `stage.sh`, `explain.sh`, `connections.sh` |
+| `cache/` | `TwoLevelCache`, `RedisRemoteCache` (Lettuce, background connect, breaker), `CacheReads`, caching repositories, `CacheConfig` |
+| `async/` | `KafkaConfig`, `LikePublisher`, `AsyncLikesPostService`, `OutboxCommentCounter`, `OutboxRelay`, `BatchConsumer`, `LikeBatchHandler`, `CommentCountBatchHandler`, `TopicCreator` |
+| `resilience/` | `Resilience` (breakers, rate limiter, bulkhead + metrics), `GuardedPostService` |
+| `config/ServiceChainConfig` | the order of the wrappers around `PostServiceImpl` |
+| `bench/LoadRamp` | the open-model load generator |
+| `k8s/` | manifests, stage settings, kind config |
+| `scripts/k8s-*.sh`, `k8s-report.py` | cluster, data, stages, faults, Prometheus export, results table |
+| `db/async.sql` | `outbox`, `processed_events` |

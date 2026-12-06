@@ -1,0 +1,47 @@
+# The same image as the API, with the Kafka consumers and the outbox relay switched on
+# (BLOG_KAFKA_CONSUMERS=true) and no traffic from the ingress. Separate from blog-api, so the HPA scales the API
+# on its own CPU, and the consumers scale with the partitions (6 per topic: up to 3 pods x 2 threads).
+# 0 replicas in K0/K1 (no Kafka), 1 from K2 on (scripts/k8s-stage.sh).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blog-worker
+  namespace: blog
+spec:
+  replicas: 0
+  selector:
+    matchLabels: { app: blog-worker }
+  template:
+    metadata:
+      labels: { app: blog-worker }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: /actuator/prometheus
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: blogplatform:sis4
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef: { name: blog-config }
+            - secretRef: { name: blog-db }
+          env:
+            - { name: BLOG_KAFKA_CONSUMERS, value: "true" }
+            - { name: MANAGEMENT_SERVER_PORT, value: "8081" }
+          ports:
+            - containerPort: 8080
+            - containerPort: 8081   # actuator: probes and metrics
+          resources:
+            requests: { cpu: 200m, memory: 320Mi }
+            limits: { cpu: "1", memory: 448Mi }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            periodSeconds: 10
+            timeoutSeconds: 3

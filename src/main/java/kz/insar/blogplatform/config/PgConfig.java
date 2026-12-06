@@ -2,6 +2,9 @@ package kz.insar.blogplatform.config;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.metrics.micrometer.MicrometerMetricsTrackerFactory;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +17,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import javax.sql.DataSource;
+import java.time.Duration;
 
 /**
  * PostgreSQL storage (profile "pg"). The settings that the stages of the benchmark change:
@@ -35,13 +39,16 @@ public class PgConfig {
                                  @Value("${blog.db.user}") String user,
                                  @Value("${blog.db.password}") String password,
                                  @Value("${blog.db.pool:hikari}") String pool,
-                                 @Value("${blog.db.pool-size:10}") int poolSize) {
+                                 @Value("${blog.db.pool-size:10}") int poolSize,
+                                 @Value("${blog.db.connection-timeout:30s}") Duration connectionTimeout,
+                                 ObjectProvider<MeterRegistry> registry) {
+        var metrics = registry.getIfAvailable();
         // the proxy takes a real connection only on the first statement; at that moment it already knows
         // whether the transaction is read-only and picks the primary or the replica
-        var proxy = new LazyConnectionDataSourceProxy(create(url, user, password, pool, poolSize, "primary"));
+        var proxy = new LazyConnectionDataSourceProxy(create(url, user, password, pool, poolSize, connectionTimeout, metrics, "primary"));
         boolean withReplica = !replicaUrl.isBlank();
         if (withReplica) {
-            proxy.setReadOnlyDataSource(create(replicaUrl, user, password, pool, poolSize, "replica"));
+            proxy.setReadOnlyDataSource(create(replicaUrl, user, password, pool, poolSize, connectionTimeout, metrics, "replica"));
         }
         // one line in the log, so it is visible in which mode a run was made
         System.out.println("DB mode: pool=" + pool + (pool.equals("hikari") ? "(" + poolSize + ")" : "")
@@ -50,7 +57,7 @@ public class PgConfig {
     }
 
     private static DataSource create(String url, String user, String password, String pool, int poolSize,
-                                     String name) {
+                                     Duration connectionTimeout, MeterRegistry metrics, String name) {
         return switch (pool) {
             // no pool: every getConnection() is a new TCP connection, a new Postgres backend process and a login
             case "none" -> new SimpleDriverDataSource(new org.postgresql.Driver(), url, user, password);
@@ -62,6 +69,11 @@ public class PgConfig {
                 config.setPassword(password);
                 config.setMaximumPoolSize(poolSize);
                 config.setMinimumIdle(poolSize);   // fixed size: all connections are open before the load starts
+                config.setConnectionTimeout(connectionTimeout.toMillis());
+                if (metrics != null) {
+                    // SIS #4: hikaricp_connections_pending / _acquire_seconds show when the pool is the bottleneck
+                    config.setMetricsTrackerFactory(new MicrometerMetricsTrackerFactory(metrics));
+                }
                 yield new HikariDataSource(config);
             }
             default -> throw new IllegalArgumentException("blog.db.pool must be none or hikari, got " + pool);

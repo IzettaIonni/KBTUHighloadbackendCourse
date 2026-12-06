@@ -1,0 +1,81 @@
+# The stateless API: any pod can serve any request, so it scales horizontally (fixed 2 replicas in K0–K2,
+# the HPA of hpa.yaml from K3 on). Settings of the stage: ConfigMap blog-config (k8s/stages/K*.env).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blog-api
+  namespace: blog
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: blog-api }
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }    # a rolling update never lowers the capacity
+  template:
+    metadata:
+      labels: { app: blog-api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: /actuator/prometheus
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: app
+          image: blogplatform:sis4
+          imagePullPolicy: Never              # loaded into kind by scripts/k8s-up.sh, not pulled
+          envFrom:
+            - configMapRef: { name: blog-config }
+            - secretRef: { name: blog-db }
+          # Probes and Prometheus on their own port, i.e. their own Tomcat connector and threads: an overloaded API
+          # (all request threads busy, a long accept queue) still answers "alive" at once, so Kubernetes does not
+          # restart pods for being slow (a restart moves their load onto the others: cascading failure, seen in the
+          # first K0 run when the probes shared port 8080).
+          env:
+            - { name: MANAGEMENT_SERVER_PORT, value: "8081" }
+          ports:
+            - containerPort: 8080
+            - containerPort: 8081   # actuator: probes and metrics
+          # The HPA computes utilization against the CPU request: 400m requested, 60% target → it adds pods when a
+          # pod averages 240m. The CPU limit is where the kernel throttles the JVM (container_cpu_cfs_throttled_*):
+          # with 1 core, 40% of the 100 ms periods were throttled already at 200 req/s, every throttle a pause of
+          # all threads (the Redis client timed out on them), so the limit is 2 cores: bursts (JIT, GC, a
+          # moment with many requests) fit, the request (and with it the HPA) is unchanged.
+          # Memory: the whole cluster must fit a 4 GB Docker VM on an 8 GB laptop (with 5.5 GB macOS swapped the VM
+          # itself and GC pauses of seconds on a 80 MB heap followed). Heap = 50% of the limit (Dockerfile) = 256 MB.
+          resources:
+            requests: { cpu: 400m, memory: 384Mi }
+            limits: { cpu: "2", memory: 512Mi }
+          # startup: the JVM may need ~20-40 s on a throttled CPU; liveness/readiness start only after it passed
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            periodSeconds: 2
+            failureThreshold: 60
+          # readiness: only ready pods get traffic from the Service/ingress (a new pod of a scale-out included)
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8081 }
+            periodSeconds: 3
+            timeoutSeconds: 2
+            failureThreshold: 2
+          # liveness: restart a hung JVM (no answer for a minute); generous, so a pod under load is not killed for being slow
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            # graceful shutdown: on termination the pod is removed from the endpoints, but the ingress learns it
+            # a moment later; wait 5 s before SIGTERM, so no request is sent to a closing pod
+            preStop:
+              exec: { command: [ "sleep", "5" ] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blog-api
+  namespace: blog
+spec:
+  selector: { app: blog-api }
+  ports:
+    - port: 8080

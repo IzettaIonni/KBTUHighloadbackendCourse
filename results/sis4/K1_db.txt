@@ -1,0 +1,20 @@
+K1, Postgres during the ramp (pg_stat_statements, top 15 by total time):
+ calls  | total_ms | mean_ms | max_ms |  rows  |                                                     query                                                      
+--------+----------+---------+--------+--------+----------------------------------------------------------------------------------------------------------------
+  42186 | 711071.5 |  16.856 |  355.8 | 420841 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 ORDER BY created_at, id LIMIT
+ 162482 | 331533.6 |   2.040 |  198.2 | 162482 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE id = $1
+  16210 | 298936.8 |  18.442 |  313.4 | 303725 | SELECT id, post_id, author_id, text, created_at FROM comments WHERE post_id = $1 AND (created_at, id) > ($2, $
+   8583 |  36690.0 |   4.275 |  142.4 |   8583 | INSERT INTO likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+   5663 |  24918.0 |   4.400 |  155.9 |   5663 | INSERT INTO comments (post_id, author_id, text, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+   1567 |   7029.4 |   4.486 |  206.0 |  32907 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts WHERE (created_at, id) < ($1, $2)
+   8583 |   6747.5 |   0.786 |  107.1 |   8583 | UPDATE posts SET like_count = like_count + 1 WHERE id = $1 RETURNING id, author_id, text, created_at, like_cou
+   5663 |   5883.3 |   1.039 |   97.6 |   5663 | INSERT INTO idempotency_keys (user_id, key, request_hash, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO N
+ 208702 |   5765.9 |   0.028 |  151.6 |      0 | BEGIN READ ONLY
+   5663 |   4773.8 |   0.843 |   83.4 |   5663 | UPDATE posts SET comment_count = comment_count + 1 WHERE id = $1 RETURNING id, author_id, text, created_at, li
+   5663 |   1925.9 |   0.340 |  107.9 |   5663 | UPDATE idempotency_keys SET response = $1::jsonb WHERE user_id = $2 AND key = $3
+    503 |    747.6 |   1.486 |   74.7 |  10563 | SELECT id, author_id, text, created_at, like_count, comment_count FROM posts ORDER BY created_at DESC, id DESC
+  14246 |     24.4 |   0.002 |    2.8 |      0 | BEGIN
+      1 |      0.7 |   0.682 |    0.7 |      1 | SELECT coalesce(max(id), $1) FROM posts
+(14 rows)
+
+outbox backlog now: 0

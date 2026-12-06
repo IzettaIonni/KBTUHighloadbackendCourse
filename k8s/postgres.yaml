@@ -1,0 +1,61 @@
+# PostgreSQL 17 as a one-replica StatefulSet: a stable name (postgres-0) and its own volume that survives restarts.
+# Same settings as docker-compose.yml of SIS #3. The schema comes from the ConfigMap pg-init
+# (db/schema.sql + indexes.sql + async.sql, created by scripts/k8s-up.sh); data: scripts/k8s-load.sh.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: blog
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: postgres:17.12
+          args: [ "-c", "max_connections=200", "-c", "shared_buffers=192MB", "-c", "track_io_timing=on",
+                  "-c", "shared_preload_libraries=pg_stat_statements" ]
+          env:
+            - name: POSTGRES_DB
+              value: blog
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: blog-db, key: POSTGRES_PASSWORD } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec: { command: [ "pg_isready", "-U", "postgres", "-d", "blog", "-h", "127.0.0.1" ] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { memory: 768Mi }        # no CPU limit: the database must not be throttled
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: init
+          configMap: { name: pg-init }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ ReadWriteOnce ]
+        resources:
+          requests: { storage: 6Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: blog
+spec:
+  selector: { app: postgres }
+  ports:
+    - port: 5432

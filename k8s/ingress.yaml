@@ -1,0 +1,21 @@
+# L7 entry point (ingress-nginx, host port 8088). L7 matters for scale-out: nginx balances every REQUEST over the
+# ready pods. An L4 balancer (a Service of type NodePort/LoadBalancer through kube-proxy) balances CONNECTIONS:
+# a client with a long-lived keep-alive or HTTP/2 connection stays on the pod it first got, and the pods added by the
+# HPA would receive almost nothing.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: blog
+  namespace: blog
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "2"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /posts
+            pathType: Prefix
+            backend:
+              service: { name: blog-api, port: { number: 8080 } }

@@ -1,5 +1,7 @@
 package kz.insar.blogplatform.controllers;
 
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import kz.insar.blogplatform.api.*;
 import kz.insar.blogplatform.common.FaultInjector;
 import kz.insar.blogplatform.converters.ApiConverter;
@@ -10,6 +12,9 @@ import kz.insar.blogplatform.domain.exceptions.*;
 import kz.insar.blogplatform.services.PostService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -98,14 +103,18 @@ public class PostController {
         return response;
     }
 
+    /**
+     * 200 with the counted like, or 202 Accepted when likes go through Kafka (SIS #4): the like is durably accepted
+     * and will be counted, the body is the post before it.
+     */
     @PutMapping("/{id}/like")
-    public PostDTO likePost(@PathVariable long id,
-                            @Nullable @RequestHeader(value = USER_HEADER, required = false) String user) {
+    public ResponseEntity<PostDTO> likePost(@PathVariable long id,
+                                            @Nullable @RequestHeader(value = USER_HEADER, required = false) String user) {
         log.info("request likePost on post = " + id + " by user = " + user);
         var userId = apiConverter.toDomainUser(user);
         var response = withFaults(() -> apiConverter.toApi(postService.likePost(PostId.of(id), userId)));
         log.info("request successfully done");
-        return response;
+        return ResponseEntity.status(postService.likesAreAsync() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(response);
     }
 
     private <T> T withFaults(Supplier<T> action) {
@@ -145,6 +154,42 @@ public class PostController {
     public ResponseEntity<ErrorDTO> serviceUnavailableException(ServiceUnavailableException e) {
         log.debug("ServiceUnavailableException caught, return ServiceUnavailable response");
         return error(HttpStatus.SERVICE_UNAVAILABLE, ErrorDTO.UNAVAILABLE, e.getMessage());
+    }
+
+    /**
+     * Rate limiter of the writes (SIS #4): the client should retry later, Retry-After says when the next
+     * permits are issued (every second).
+     */
+    @ExceptionHandler({RequestNotPermitted.class})
+    public ResponseEntity<ErrorDTO> rateLimited(RequestNotPermitted e) {
+        log.debug("write rate limit reached, return TooManyRequests response");
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", "1")
+                .body(new ErrorDTO(ErrorDTO.RATE_LIMITED, "too many writes, retry later"));
+    }
+
+    /**
+     * Bulkhead of the writes (SIS #4): all write slots are busy; failing fast keeps the request threads free.
+     */
+    @ExceptionHandler({BulkheadFullException.class})
+    public ResponseEntity<ErrorDTO> bulkheadFull(BulkheadFullException e) {
+        log.debug("write bulkhead full, return ServiceUnavailable response");
+        return error(HttpStatus.SERVICE_UNAVAILABLE, ErrorDTO.UNAVAILABLE, "too many concurrent writes, retry later");
+    }
+
+    /**
+     * No database connection within blog.db.connection-timeout (the pool is exhausted): 503 + Retry-After, logged
+     * only at debug. Unhandled, it went to Tomcat as a 500 with an ERROR log of the full stack trace; in the SIS #4
+     * load test those logs (built under a class loader lock) slowed the very threads that held the connections, so
+     * a short overload turned into a collapse the pod did not recover from (see REPORT.md, K2).
+     */
+    @ExceptionHandler({CannotGetJdbcConnectionException.class, CannotCreateTransactionException.class,
+            TransientDataAccessResourceException.class})
+    public ResponseEntity<ErrorDTO> databaseBusy(Exception e) {
+        log.debug("no database connection in time, return ServiceUnavailable response: {}", e.toString());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", "1")
+                .body(new ErrorDTO(ErrorDTO.UNAVAILABLE, "database busy, retry later"));
     }
 
     @ExceptionHandler({ResponseDroppedException.class})

@@ -11,6 +11,7 @@ import kz.insar.blogplatform.repositories.LikeRepository;
 import kz.insar.blogplatform.repositories.PostRepository;
 import kz.insar.blogplatform.repositories.entities.CommentEntity;
 import kz.insar.blogplatform.repositories.entities.PostEntity;
+import kz.insar.blogplatform.services.CommentCounter;
 import kz.insar.blogplatform.services.IdempotencyService;
 import kz.insar.blogplatform.services.PostService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,12 +39,14 @@ public class PostServiceImpl implements PostService {
 
     private final Supplier<Instant> currentTime;
 
+    private final CommentCounter commentCounter;
+
     public PostServiceImpl(PostRepository postRepository, CommentRepository commentRepository,
                            LikeRepository likeRepository, IdempotencyService idempotencyService,
-                           EntityConverter converter, Supplier<Instant> currentTime) {
+                           EntityConverter converter, Supplier<Instant> currentTime, CommentCounter commentCounter) {
         if (postRepository == null || commentRepository == null || likeRepository == null
                 || idempotencyService == null || converter == null
-                || currentTime == null) {
+                || currentTime == null || commentCounter == null) {
             throw new NullPointerException();
         }
         this.postRepository = postRepository;
@@ -52,13 +55,31 @@ public class PostServiceImpl implements PostService {
         this.idempotencyService = idempotencyService;
         this.converter = converter;
         this.currentTime = currentTime;
+        this.commentCounter = commentCounter;
     }
 
-    @Autowired
+    public PostServiceImpl(PostRepository postRepository, CommentRepository commentRepository,
+                           LikeRepository likeRepository, IdempotencyService idempotencyService,
+                           EntityConverter converter, Supplier<Instant> currentTime) {
+        this(postRepository, commentRepository, likeRepository, idempotencyService, converter, currentTime,
+                new DirectCommentCounter(postRepository));
+    }
+
     public PostServiceImpl(PostRepository postRepository, CommentRepository commentRepository,
                            LikeRepository likeRepository, IdempotencyService idempotencyService) {
         this(postRepository, commentRepository, likeRepository, idempotencyService,
                 new EntityConverter(), new CurrentInstantSupplier());
+    }
+
+    /**
+     * commentCounter: {@link DirectCommentCounter}, or the outbox of SIS #4 ({@code blog.kafka.comments=outbox}).
+     */
+    @Autowired
+    public PostServiceImpl(PostRepository postRepository, CommentRepository commentRepository,
+                           LikeRepository likeRepository, IdempotencyService idempotencyService,
+                           CommentCounter commentCounter) {
+        this(postRepository, commentRepository, likeRepository, idempotencyService,
+                new EntityConverter(), new CurrentInstantSupplier(), commentCounter);
     }
 
     /*
@@ -116,7 +137,7 @@ public class PostServiceImpl implements PostService {
             var postId = request.getPostId();
             findPost(postId);
             var comment = commentRepository.save(converter.fromDomain(request, currentTime.get()));
-            postRepository.incrementCommentCount(postId.getId());
+            commentCounter.commentAdded(comment);
             return comment;
         });
         return converter.toDomain(entity);

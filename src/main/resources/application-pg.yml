@@ -13,3 +13,36 @@ blog:
 logging:
   level:
     kz.insar.blogplatform: WARN
+
+# SIS #4. Every part is off by default, so the SIS #3 stages run unchanged; k8s/ and scripts/k8s-stage.sh switch
+# them on stage by stage (blog.cache.*, blog.kafka.*, blog.resilience.*).
+---
+blog:
+  db:
+    connection-timeout: 30s     # how long a request waits for a pool connection (Hikari connectionTimeout)
+  cache:
+    enabled: false
+    redis-url:                  # redis://localhost:16379; empty: no shared cache
+    redis-timeout: 50ms         # a slower Redis answer is a failure: the request reads Postgres instead
+    local: false                # Caffeine L1 cache inside every pod
+    local-ttl: 1s
+    local-size: 20000
+    post-ttl: 60s               # post by id; evicted on every change, the TTL only limits memory
+    feed-first-ttl: 1s          # first page of the feed: changes with every new post
+    feed-ttl: 30s               # deeper feed pages: new posts never enter them, only the counters age
+    comments-ttl: 5s
+    missing-ttl: 5s             # "post 42 does not exist" is cached too (no DB query per 404)
+    ttl-jitter: 0.1             # +-10%: keys loaded together do not expire together
+  kafka:
+    bootstrap:                  # localhost:19092; empty: no Kafka
+    likes: sync                 # sync: like in the request transaction; async: event to Kafka, 202 Accepted
+    comments: sync              # sync: comment_count + 1 in the request; outbox: event, a consumer counts
+    consumers: false            # this instance runs the consumers and the outbox relay
+    consumer-threads: 2         # each thread is one consumer of the group; useful up to the number of partitions
+    partitions: 6
+    send-timeout: 500ms         # likes: how long a request waits for the broker acknowledgement
+  resilience:
+    enabled: false              # circuit breakers on Redis and Kafka, rate limiter and bulkhead on writes
+    write-rate: 1000            # writes per second per instance; above: 429
+    write-concurrency: 8        # concurrent writes per instance, below the pool size: reads always get a connection
+    write-wait: 20ms            # how long a write waits for a bulkhead slot before 503
